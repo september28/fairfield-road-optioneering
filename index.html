@@ -48,6 +48,31 @@ input[type=color]{width:100%;height:30px;border:1px solid var(--line);border-rad
 .row>button{flex:1 1 auto;text-align:center}
 [hidden]{display:none!important}
 body.viewer .edit-only,body.viewer #layers .mini,body.viewer #opts .mini{display:none!important}
+textarea{font:13px/1.4 var(--f-ui);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%;resize:vertical}
+textarea:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.appr-read{display:none;font-size:13px}
+body.viewer .appr-read{display:block}
+.appr-read h3,.mx h3{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:6px 0 2px;font-weight:600}
+.pc{margin:0;padding-left:18px}
+.pc li{margin:2px 0}
+.pc.pro li::marker{content:"+  ";color:var(--ok);font-weight:700}
+.pc.con li::marker{content:"−  ";color:var(--bad);font-weight:700}
+#matrix{position:absolute;inset:0;z-index:1100;background:var(--panel);color:var(--ink);display:flex;flex-direction:column;gap:8px;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));overflow:hidden}
+#matrix .mx-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#matrix .mx-head h2{font-size:17px;letter-spacing:0;text-transform:none;color:var(--ink)}
+.mx-scroll{overflow:auto;flex:1;min-height:0;border:1px solid var(--line);border-radius:8px}
+table.mx{border-collapse:separate;border-spacing:0;font-size:13px;min-width:100%}
+table.mx th,table.mx td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left;min-width:220px;max-width:340px}
+table.mx thead th{position:sticky;top:0;background:var(--panel-2);z-index:2;font-size:14px}
+table.mx tbody th{position:sticky;left:0;background:var(--panel-2);z-index:1;min-width:110px;width:110px;font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+table.mx thead th:first-child{left:0;z-index:3;min-width:110px;width:110px}
+table.mx .cur{background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
+table.mx thead th.cur{background:color-mix(in srgb,var(--accent) 18%,var(--panel-2))}
+table.mx .mx-open{margin-top:6px;font-size:12px;padding:3px 8px}
+table.mx .tally{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+table.mx .empty{color:var(--muted);font-style:italic}
+table.mx .item{margin:3px 0}
+table.mx .item b{font-weight:600}
 .banner{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border-left:4px solid var(--accent)}
 .tools{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .plan-img{position:absolute;left:0;top:0;max-width:none!important;max-height:none!important;transform-origin:50% 50%;pointer-events:none;user-select:none;-webkit-user-drag:none}
@@ -237,6 +262,16 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
       <button id="optDup">Copy this option</button>
       <button id="optNew">Blank option</button>
     </div>
+    <button id="compareBtn" class="primary" style="text-align:center">Compare options</button>
+  </section>
+
+  <section>
+    <h2>Pros and cons <span id="apprName" class="count"></span></h2>
+    <div class="edit-only" style="display:flex;flex-direction:column;gap:8px">
+      <label class="f" for="prosTxt"><span>Pros, one per line</span><textarea id="prosTxt" rows="4" placeholder="e.g. Next to the clubhouse, so changing rooms are shared"></textarea></label>
+      <label class="f" for="consTxt"><span>Cons, one per line</span><textarea id="consTxt" rows="4" placeholder="e.g. Closest option to the houses on the west side"></textarea></label>
+    </div>
+    <div id="apprRead" class="appr-read"></div>
   </section>
 
   <section class="edit-only">
@@ -297,6 +332,17 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
   <div id="map"></div>
   <div id="status"></div>
   <div id="toast" hidden></div>
+  <div id="matrix" role="dialog" aria-modal="false" aria-labelledby="matrixTitle" hidden>
+    <div class="mx-head">
+      <h2 id="matrixTitle">Compare options</h2>
+      <div class="row" style="flex:none">
+        <button id="matrixCopy">Copy table</button>
+        <button id="matrixClose" class="primary">Back to the map</button>
+      </div>
+    </div>
+    <p class="hint">Pros and cons are what's been written for each option. The checks rows are worked out from each layout, so they stay up to date as shapes move.</p>
+    <div class="mx-scroll"><table id="matrixTable" class="mx"></table></div>
+  </div>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
@@ -430,10 +476,10 @@ function bboxMP(mp) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -In
 function intersects(A, B) { try { return PC.intersection(A, B).length > 0; } catch (e) { return false; } }
 
 /* ================= compliance checks ================= */
-function computeChecks() {
+function computeChecks(opt = state.options[state.current]) {
   const res = { items: [], tables: [], conflicts: new Set(), empty: true, noHard: false, noLimit: true };
   if (!state.origin) return res;
-  const list = shapes().filter(s => !s.hidden);
+  const list = opt.shapes.filter(s => !s.hidden);
   const hard = list.filter(s => s.role === 'hard' && s.kind !== 'square');
   const limits = list.filter(s => s.role === 'limit' && s.kind !== 'square');
   const bounds = list.filter(s => s.role === 'boundary' && s.kind !== 'square');
@@ -1083,7 +1129,7 @@ function renderPanel() {
   document.querySelectorAll('.acts [data-act]').forEach(b => b.disabled = !en[b.dataset.act]);
   document.querySelector('[data-act=lock]').textContent = n && ss.every(s => s.locked) ? 'Unlock' : 'Lock';
   $('#undoBtn').disabled = !undoStack.length; $('#redoBtn').disabled = !redoStack.length;
-  renderProps(); renderChecks(); renderLayers(); renderOpts();
+  renderProps(); renderChecks(); renderLayers(); renderOpts(); renderAppraisal();
 }
 
 let rafPending = false;
@@ -1468,6 +1514,71 @@ async function onPlanFile(f) {
   } catch (err) { console.error(err); toast('Couldn’t read that PDF. ' + (err.message || '')); }
 }
 
+/* ================= appraisal: pros, cons and the comparison matrix ================= */
+const linesOf = t => String(t || '').split(/\r?\n/).map(s => s.replace(/^\s*[-•*+−]\s*/, '').trim()).filter(Boolean);
+const strList = a => Array.isArray(a) ? a.map(String).filter(Boolean).slice(0, 50) : [];
+const listHTML = (arr, cls) => arr && arr.length ? `<ul class="pc ${cls}">${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="empty">None written yet</p>`;
+let apprKey = '', apprPre = null, apprTimer = null;
+function renderAppraisal() {
+  const o = state.options[state.current];
+  $('#apprName').textContent = o.name;
+  for (const [id, k] of [['#prosTxt', 'pros'], ['#consTxt', 'cons']]) { const el = $(id); if (el !== document.activeElement || apprKey !== o.id) el.value = (o[k] || []).join('\n'); }
+  apprKey = o.id;
+  $('#apprRead').innerHTML = `<h3>Pros</h3>${listHTML(o.pros, 'pro')}<h3>Cons</h3>${listHTML(o.cons, 'con')}`;
+  if (!$('#matrix').hidden) renderMatrix();
+}
+for (const [id, k] of [['#prosTxt', 'pros'], ['#consTxt', 'cons']]) {
+  const el = $(id);
+  el.addEventListener('focus', () => { apprPre = serialize(); });
+  el.addEventListener('input', () => { if (viewer) return; state.options[state.current][k] = linesOf(el.value); clearTimeout(apprTimer); apprTimer = setTimeout(() => { saveLocal(); if (!$('#matrix').hidden) renderMatrix(); }, 400); });
+  el.addEventListener('change', () => { if (apprPre && apprPre !== serialize()) pushUndo(apprPre); apprPre = serialize(); saveLocal(); renderPanel(); });
+}
+function optionSummary(op) {
+  const c = computeChecks(op), n = { fail: 0, warn: 0, ok: 0 };
+  c.items.forEach(i => n[i.status]++);
+  const strips = c.tables.map(t => {
+    const n50 = t.rows.filter(r => r.avail >= YD50).length, n45 = t.rows.filter(r => r.avail >= YD45).length, worst = Math.min(...t.rows.map(r => r.avail));
+    return { name: t.sq.name, text: `${n50} of ${t.rows.length} strips allow 50 yd, ${n45} allow 45 yd. Tightest strip: ${fmtM(worst)} (${ydTxt(worst)}).` };
+  });
+  return { c, n, strips, issues: c.items.filter(x => x.status !== 'ok') };
+}
+const tallyText = n => [n.fail && `${n.fail} conflict${n.fail > 1 ? 's' : ''}`, n.warn && `${n.warn} close`, n.ok && `${n.ok} clear`].filter(Boolean).join(', ');
+function renderMatrix() {
+  const ops = state.options, sums = ops.map(optionSummary), cur = i => i === state.current ? 'cur' : '';
+  const pill = (st, k, label) => k ? `<span class="${st}"><span class="pill">${k} ${label}</span></span>` : '';
+  const head = `<thead><tr><th scope="col" aria-label="What's compared"></th>${ops.map((o, i) => `<th scope="col" class="${cur(i)}">${esc(o.name)}<div><button type="button" class="mx-open" data-i="${i}" ${i === state.current ? 'disabled' : ''}>${i === state.current ? 'On the map now' : 'Show on map'}</button></div></th>`).join('')}</tr></thead>`;
+  const row = (label, cell) => `<tr><th scope="row">${label}</th>${ops.map((o, i) => `<td class="${cur(i)}">${cell(o, i)}</td>`).join('')}</tr>`;
+  const checks = (o, i) => {
+    const s = sums[i];
+    if (s.c.empty) return '<p class="empty">No cricket square or boundary to check</p>';
+    if (!s.c.items.length) return '<p class="empty">No hard objects marked</p>';
+    return `<div class="tally">${pill('fail', s.n.fail, s.n.fail === 1 ? 'conflict' : 'conflicts')}${pill('warn', s.n.warn, 'close')}${pill('ok', s.n.ok, 'clear')}</div>` +
+      (s.issues.map(x => `<div class="item"><b>${esc(x.title)}:</b> ${esc(x.text)}</div>`).join('') || '<p class="empty">Everything checked is clear</p>');
+  };
+  const strips = (o, i) => sums[i].strips.map(x => `<div class="item"><b>${esc(x.name)}:</b> ${esc(x.text)}</div>`).join('') || '<p class="empty">Needs a cricket square plus hard objects or a field edge</p>';
+  $('#matrixTable').innerHTML = head + '<tbody>' + row('Pros', o => listHTML(o.pros, 'pro')) + row('Cons', o => listHTML(o.cons, 'con')) +
+    row('Checks', checks) + row('Boundary room', strips) + row('Shapes', o => `${o.shapes.length} shape${o.shapes.length === 1 ? '' : 's'}`) + '</tbody>';
+}
+function openMatrix() { $('#matrix').hidden = false; renderMatrix(); $('#matrixClose').focus(); }
+function closeMatrix() { $('#matrix').hidden = true; $('#compareBtn').focus(); }
+async function copyMatrix() {
+  const ops = state.options, sums = ops.map(optionSummary);
+  const cells = [['', ...ops.map(o => o.name)],
+    ['Pros', ...ops.map(o => (o.pros || []).map(x => '+ ' + x).join('\n'))],
+    ['Cons', ...ops.map(o => (o.cons || []).map(x => '- ' + x).join('\n'))],
+    ['Checks', ...sums.map(s => s.c.empty ? 'No cricket square or boundary to check' : [tallyText(s.n), ...s.issues.map(x => `${x.title}: ${x.text}`)].join('\n'))],
+    ['Boundary room', ...sums.map(s => s.strips.map(x => `${x.name}: ${x.text}`).join('\n'))]];
+  const html = '<table border="1" cellpadding="6" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:10pt">' +
+    cells.map((r, ri) => '<tr>' + r.map((c, ci) => { const tag = ri === 0 || ci === 0 ? 'th' : 'td'; return `<${tag} style="vertical-align:top;text-align:left">${esc(c).replace(/\n/g, '<br>')}</${tag}>`; }).join('') + '</tr>').join('') + '</table>';
+  const text = cells.map(r => r.map(c => c.replace(/\n/g, '; ')).join('\t')).join('\n');
+  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]); toast('Table copied. Paste it into Word, Excel or an email.'); }
+  catch (e) { try { await navigator.clipboard.writeText(text); toast('Table copied as plain text.'); } catch (e2) { toast('Your browser blocked copying. Try again after clicking on the page.'); } }
+}
+$('#compareBtn').addEventListener('click', openMatrix);
+$('#matrixClose').addEventListener('click', closeMatrix);
+$('#matrixCopy').addEventListener('click', copyMatrix);
+$('#matrixTable').addEventListener('click', e => { const b = e.target.closest('.mx-open'); if (!b) return; state.current = +b.dataset.i; sel.clear(); closeMatrix(); refresh(); zoomTo(shapes()); });
+
 /* ================= share links (layout packed into the URL; no server) ================= */
 const PUBLIC_URL = 'https://september28.github.io/fairfield-road-optioneering/';
 let viewer = false;
@@ -1496,7 +1607,7 @@ async function makeShareLink(all) {
   const opts = all ? state.options : [state.options[state.current]];
   const data = { v: 1, t: new Date().toISOString().slice(0, 10), b: state.basemap,
     o: { lat: +state.origin.lat.toFixed(7), lng: +state.origin.lng.toFixed(7) },
-    n: opts.map(op => ({ name: op.name, shapes: op.shapes.filter(s => !s.hidden).map(slimShape) })), c: all ? state.current : 0 };
+    n: opts.map(op => ({ name: op.name, pros: op.pros || [], cons: op.cons || [], shapes: op.shapes.filter(s => !s.hidden).map(slimShape) })), c: all ? state.current : 0 };
   const base = /^https?:$/.test(location.protocol) ? location.origin + location.pathname : PUBLIC_URL;
   return { url: base + '#share=' + await packText(JSON.stringify(data)), data };
 }
@@ -1517,7 +1628,7 @@ function copyText(text, okMsg) {
 function enterViewer(d) {
   viewer = true; document.body.classList.add('viewer');
   state = { origin: d.o, current: Math.min(d.c || 0, d.n.length - 1), basemap: d.b || 'esri', plan: null,
-    options: d.n.map(o => ({ id: uid(), name: String(o.name || 'Shared option'), shapes: (o.shapes || []).map(s => { sanitize(s); s.locked = false; return s; }) })) };
+    options: d.n.map(o => ({ id: uid(), name: String(o.name || 'Shared option'), pros: strList(o.pros), cons: strList(o.cons), shapes: (o.shapes || []).map(s => { sanitize(s); s.locked = false; return s; }) })) };
   const when = d.t ? new Date(d.t + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   $('#viewerText').textContent = `You're viewing ${d.n.length === 1 ? 'a layout' : d.n.length + ' layouts'} shared${when ? ' on ' + when : ''}. It's read-only. To change it, choose Edit a copy: it's added to your own options in this browser.`;
   $('#viewerBanner').hidden = false;
@@ -1533,7 +1644,7 @@ async function adoptShared() {
   const shared = state, mine = loadLocal();
   const target = mine || { origin: null, options: [], current: 0, basemap: shared.basemap, plan: null };
   if (!target.origin || !target.options.some(o => o.shapes.length)) target.origin = shared.origin;
-  const added = shared.options.map(o => ({ id: uid(), name: o.name + ' (shared)', shapes: o.shapes.map(s => { const c = clone(s); c.id = uid(); moveToOrigin(c, shared.origin, target.origin); return c; }) }));
+  const added = shared.options.map(o => ({ id: uid(), name: o.name + ' (shared)', pros: o.pros.slice(), cons: o.cons.slice(), shapes: o.shapes.map(s => { const c = clone(s); c.id = uid(); moveToOrigin(c, shared.origin, target.origin); return c; }) }));
   target.options = target.options.filter(o => o.shapes.length || target.options.length > 1).concat(added);
   if (!target.options.length) target.options = added;
   target.current = target.options.indexOf(added[0]);
@@ -1667,7 +1778,9 @@ L.DomEvent.on(planImg, 'mousedown', e => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Shift') shiftDown = true;
+  if (e.key === 'Escape' && !$('#matrix').hidden) { closeMatrix(); return; }
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (!$('#matrix').hidden) return;
   const k = e.key, lk = k.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (viewer) { if (k === 'Escape' && sel.size) { sel.clear(); refresh(); } return; }
   if (ctrl) {

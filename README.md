@@ -14,6 +14,7 @@ It's for optioneering and discussion. It doesn't replace the planning submission
 - **Boundary checks:** each square draws its minimum boundary from the nearer middle stump of every strip (50 yd by default, adjustable), plus a 3 yd safety margin. Anything marked as a hard object is checked against both. A table shows the largest boundary each strip allows.
 - **Architect's plan overlay:** load a PDF site plan at its drawing scale. It's cropped to the red line, and you can align it with two reference points. Click elements on the plan to trace them into editable shapes.
 - **Options:** keep several layouts side by side. Save everything as a `.geojson` project file, which also opens in GIS software, and export a PNG of any option.
+- **Pros and cons:** write your own pros and cons for each option. **Compare options** shows every option side by side in a table, with each option's pros and cons next to its live check results (conflicts, close calls, and how much boundary each strip allows). **Copy table** puts it into Word, Excel or an email.
 - **Share links:** turn one option, or all of them, into a link. It opens a read-only view on this site with the imagery, boundary rings and checks. The layout is stored inside the link itself, with nothing kept on a server, so a link never changes after it's sent. The recipient can choose "Edit a copy" to work from it. Architect's plan overlays are never included in links.
 
 ## Using it
