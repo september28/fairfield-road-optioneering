@@ -1,0 +1,1615 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fairfield Road Optioneering</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: fixed tool rail on the left, full-bleed aerial map on the right. */
+:root{
+  --panel:#f1f4ee; --panel-2:#e3e9df; --ink:#16231a; --muted:#56685b; --line:#c9d3c4;
+  --accent:#2e6b3d; --accent-ink:#ffffff; --focus:#0aa5c8;
+  --ok:#1d7a45; --warn:#9a5c00; --bad:#c3261f;
+  --f-ui:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-num:"IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --panel:#131a15; --panel-2:#1c251f; --ink:#e2eae1; --muted:#97a99c; --line:#2d3a31;
+    --accent:#6cbb7e; --accent-ink:#0b170e; --focus:#38c6e6; --ok:#5ccf8a; --warn:#f0b14a; --bad:#ff7b6f; color-scheme:dark; }
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template-columns:350px 1fr;font:14px/1.4 var(--f-ui);color:var(--ink);background:var(--panel)}
+#side{overflow-y:auto;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column}
+#mapWrap{position:relative;min-width:0}
+#map{position:absolute;inset:0;background:#2a2f2a}
+@media (max-width:760px){
+  body{grid-template-columns:1fr;grid-template-rows:62vh auto;overflow:auto;height:auto}
+  #mapWrap{order:-1;height:62vh} #side{border-right:0;overflow:visible}
+}
+.brand{padding:16px 16px 12px;border-bottom:1px solid var(--line)}
+.eyebrow{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:19px;margin:2px 0 0;font-weight:600;text-wrap:balance}
+section{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+h2 .count{font-family:var(--f-num);letter-spacing:0;text-transform:none}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:6px 9px;cursor:pointer;text-align:left}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+input[type=text],input[type=number],select{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 7px;width:100%;min-width:0}
+input[type=number]{font-family:var(--f-num);font-size:13px}
+input[type=color]{width:100%;height:30px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:2px}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.row>button{flex:1 1 auto;text-align:center}
+[hidden]{display:none!important}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.plan-img{position:absolute;left:0;top:0;max-width:none!important;max-height:none!important;transform-origin:50% 50%;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.plan-img.editable{pointer-events:auto;cursor:move}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.h-rot.plan{border-color:#ff9f1c}
+.planname{font-size:12.5px;font-family:var(--f-num);color:var(--muted);overflow-wrap:anywhere}
+button[aria-pressed=true]:not(.chip):not(.mini){background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.tools button{text-align:center;padding:7px 2px;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:1px}
+.tools button kbd{font:11px var(--f-num);color:var(--muted)}
+.tools button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.tools button[aria-pressed=true] kbd{color:inherit;opacity:.8}
+.hint{margin:0;color:var(--muted);font-size:12.5px}
+.adds{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.adds button small,.nm small{display:block;color:var(--muted);font:11px var(--f-num)}
+.acts{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.acts button{text-align:center;font-size:12.5px;padding:6px 2px}
+#findForm{display:flex;gap:6px}
+#findForm button{flex:none}
+#findRes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+#findRes button{width:100%;font-size:12.5px}
+.props{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 8px}
+.f{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;color:var(--muted)}
+.f.wide{grid-column:1/-1}
+.f.half{grid-column:span 2}
+.f.chk{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:13px}
+.f em{font-style:normal}
+.chips{grid-column:1/-1;display:flex;gap:4px;flex-wrap:wrap;margin-top:-3px}
+.chip{font-size:11.5px;padding:3px 7px;border-radius:999px}
+.chip[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.read{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:2px 0 0;font-size:12.5px}
+.read dt{color:var(--muted)} .read dd{margin:0;font-family:var(--f-num);font-variant-numeric:tabular-nums;text-align:right}
+.subhead{grid-column:1/-1;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
+.muted{color:var(--muted);margin:0;font-size:13px}
+.chk-item{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:start;font-size:13px}
+.pill{font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:999px;border:1px solid currentColor;white-space:nowrap;margin-top:1px}
+.ok .pill{color:var(--ok)} .warn .pill{color:var(--warn)} .fail .pill{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.sub{color:var(--muted);font-size:12px}
+table.strips{width:100%;border-collapse:collapse;font-size:12.5px}
+table.strips caption{text-align:left;font-weight:600;padding-bottom:4px}
+table.strips th{font-weight:500;color:var(--muted);text-align:left;border-bottom:1px solid var(--line);padding:3px 4px}
+table.strips td{padding:3px 4px;border-bottom:1px solid var(--line)}
+table.strips td.num{font-family:var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+table.strips td.num span{color:var(--muted)}
+table.strips tr td:first-child{border-left:4px solid transparent}
+table.strips tr.ok td:first-child{border-left-color:var(--ok)}
+table.strips tr.warn td:first-child{border-left-color:var(--warn)}
+table.strips tr.fail td:first-child{border-left-color:var(--bad)}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.list li{display:flex;gap:4px;align-items:stretch}
+.list li .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 8px}
+.list li.on .nm{border-color:var(--focus);box-shadow:inset 3px 0 0 var(--focus)}
+.list li.off .nm{opacity:.5}
+.list .sw{width:6px;border-radius:3px;flex:none}
+.mini{font-size:11.5px;padding:2px 7px;flex:none}
+.mini[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+.list input{flex:1}
+details summary{cursor:pointer;color:var(--muted);font-size:12.5px}
+details dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12.5px;margin:8px 0 0}
+details dt{font-family:var(--f-num);white-space:nowrap} details dd{margin:0;color:var(--muted)}
+footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
+/* map overlays */
+#status{position:absolute;left:10px;bottom:22px;z-index:800;background:rgba(15,20,16,.78);color:#e8efe7;font:11.5px var(--f-num);padding:4px 8px;border-radius:5px;pointer-events:none;max-width:calc(100% - 20px)}
+#toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:900;background:#16231a;color:#fff;padding:7px 12px;border-radius:6px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.3);max-width:80%}
+#map.drawing,#map.drawing.leaflet-grab{cursor:crosshair}
+#map.drawing .leaflet-bodies-pane path{pointer-events:none!important}
+.leaflet-bodies-pane path.leaflet-interactive{cursor:move}
+.lbl span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;color:#fff;font:600 12px var(--f-ui);text-align:center;text-shadow:0 0 3px #000,0 0 2px #000,0 0 1px #000;pointer-events:none}
+.lbl small{display:block;font:500 10.5px var(--f-num)}
+.lbl.tiny span{font:500 10px var(--f-num)}
+.lbl.drag span{pointer-events:auto;cursor:grab;padding:2px 4px;border-radius:4px}
+.lbl.drag span:hover{background:rgba(0,0,0,.35);outline:1px dashed rgba(255,255,255,.7)}
+.leaflet-dragging .lbl.drag span{cursor:grabbing}
+.lbl.ring span{color:#fff6d6;font-size:11px}
+.lbl.measure span{color:#fffb8f}
+.h-rot{background:#fff;border:3px solid #0aa5c8;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.4);cursor:grab}
+.h-pt{background:#fff;border:2px solid #111;box-shadow:0 0 0 1px rgba(255,255,255,.6);cursor:crosshair}
+@media (prefers-reduced-motion: reduce){ .leaflet-zoom-anim .leaflet-zoom-animated{transition:none!important} }
+</style>
+</head>
+<body>
+<aside id="side">
+  <header class="brand">
+    <div class="eyebrow">Fairfield Road · Market Harborough</div>
+    <h1>Site Optioneering</h1>
+  </header>
+
+  <section>
+    <h2>Find the site</h2>
+    <form id="findForm">
+      <input id="findQ" type="text" value="Fairfield Road, Market Harborough" aria-label="Place name or lat, lng">
+      <button type="submit">Go</button>
+    </form>
+    <ul id="findRes"></ul>
+  </section>
+
+  <section>
+    <h2>Draw <span class="row" style="gap:4px"><button id="undoBtn" class="mini" title="Undo (Ctrl+Z)">Undo</button><button id="redoBtn" class="mini" title="Redo (Ctrl+Y)">Redo</button></span></h2>
+    <div class="tools" role="toolbar" aria-label="Drawing tools">
+      <button data-mode="select" aria-pressed="true">Select<kbd>V</kbd></button>
+      <button data-mode="rect">Rectangle<kbd>R</kbd></button>
+      <button data-mode="circle">Circle<kbd>C</kbd></button>
+      <button data-mode="poly">Polygon<kbd>P</kbd></button>
+      <button data-mode="measure">Measure<kbd>M</kbd></button>
+      <button data-mode="trace" disabled title="Load an architect's plan first">Trace plan<kbd>T</kbd></button>
+    </div>
+    <p id="hint" class="hint"></p>
+  </section>
+
+  <section>
+    <h2>Add to scale</h2>
+    <div class="adds">
+      <button data-add="padel">Padel building<small>31.58 × 26.09 m</small></button>
+      <button data-add="square">Cricket square<small>8 strips, 50 yd + 3 yd</small></button>
+      <button data-add="c45">Circle 45 yd<small>r 41.15 m</small></button>
+      <button data-add="c50">Circle 50 yd<small>r 45.72 m</small></button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Architect's plan</h2>
+    <div id="planEmpty" style="display:flex;flex-direction:column;gap:8px">
+      <p class="hint">Overlay a PDF site plan on the imagery. Everything inside the red line is kept, and its outlines can be traced into shapes.</p>
+      <div class="props">
+        <label class="f" for="planDen0"><span>Drawing scale 1:</span><input id="planDen0" type="number" value="500" min="1" step="1"></label>
+        <button id="planLoad" class="primary" style="grid-column:span 2;align-self:end;text-align:center">Load plan PDF</button>
+      </div>
+    </div>
+    <div id="planCtl" class="props" hidden>
+      <div class="planname wide" id="planName" style="grid-column:1/-1"></div>
+      <label class="f wide" for="planOpacity"><span>Opacity</span><input id="planOpacity" type="range" min="0.1" max="1" step="0.05"></label>
+      <label class="f chk" for="planVis" style="grid-column:span 1"><input id="planVis" type="checkbox"> <span>Show</span></label>
+      <label class="f chk" for="planBlend" style="grid-column:span 2"><input id="planBlend" type="checkbox"> <span>Let the photo show through white</span></label>
+      <button id="planMove" style="text-align:center">Move plan</button>
+      <button id="planAlign" style="grid-column:span 2;text-align:center">Align by 2 points</button>
+      <label class="f chk wide" for="alignKeep" style="grid-column:1/-1"><input id="alignKeep" type="checkbox" checked> <span>Keep the drawing's scale when aligning</span></label>
+      <label class="f" for="planX"><span>East (m)</span><input id="planX" type="number" step="0.25" data-pk="x"></label>
+      <label class="f" for="planY"><span>North (m)</span><input id="planY" type="number" step="0.25" data-pk="y"></label>
+      <label class="f" for="planRot"><span>Rotation (°)</span><input id="planRot" type="number" step="0.1" data-pk="rot"></label>
+      <label class="f half" for="planDen"><span>Scale 1:</span><input id="planDen" type="number" step="0.1" data-pk="den"></label>
+      <label class="f chk" for="planLock" style="align-self:end"><input id="planLock" type="checkbox"> <span>Lock</span></label>
+      <button id="planRed" style="grid-column:span 2;text-align:center">Add red line as a shape</button>
+      <button id="planRemove" style="text-align:center">Remove</button>
+      <button id="planReload" class="wide" style="grid-column:1/-1;text-align:center">Replace with another PDF</button>
+    </div>
+    <input id="planFile" type="file" accept="application/pdf,.pdf" hidden>
+  </section>
+
+  <section>
+    <h2>Selection <span id="selCount" class="count"></span></h2>
+    <div class="acts">
+      <button data-act="dup" title="Ctrl+D">Copy</button>
+      <button data-act="merge" title="Ctrl+G">Merge</button>
+      <button data-act="unmerge" title="Ctrl+Shift+G">Unmerge</button>
+      <button data-act="del" title="Delete">Delete</button>
+      <button data-act="rotL" title="[ rotates 1°, Shift+[ rotates 15°">−15°</button>
+      <button data-act="rotR" title="] rotates 1°, Shift+] rotates 15°">+15°</button>
+      <button data-act="lock">Lock</button>
+      <button data-act="fit">Zoom to</button>
+    </div>
+    <div id="props" class="props"></div>
+  </section>
+
+  <section>
+    <h2>Checks</h2>
+    <div id="checks" style="display:flex;flex-direction:column;gap:8px"></div>
+  </section>
+
+  <section>
+    <h2>Shapes in this option</h2>
+    <ul id="layers" class="list"></ul>
+  </section>
+
+  <section>
+    <h2>Options</h2>
+    <ul id="opts" class="list"></ul>
+    <div class="row">
+      <button id="optDup">Copy this option</button>
+      <button id="optNew">Blank option</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Project</h2>
+    <div class="row">
+      <button id="saveBtn" class="primary">Save project</button>
+      <button id="openBtn">Open project</button>
+      <button id="pngBtn">Export PNG</button>
+    </div>
+    <input id="openFile" type="file" accept=".geojson,.json,application/json" hidden>
+    <label class="f" for="basemap"><span>Aerial imagery</span>
+      <select id="basemap">
+        <option value="esri">Esri World Imagery</option>
+        <option value="clarity">Esri Clarity (often a different date)</option>
+        <option value="streets">Esri streets map</option>
+      </select>
+    </label>
+    <label class="f chk" for="labelsChk"><input id="labelsChk" type="checkbox" checked> <span>Show labels on the map</span></label>
+    <details>
+      <summary>Keyboard shortcuts</summary>
+      <dl>
+        <dt>V R C P M T</dt><dd>Select, rectangle, circle, polygon, measure, trace plan</dd>
+        <dt>Shift-click</dt><dd>Add or remove a shape from the selection</dd>
+        <dt>Arrows</dt><dd>Nudge 0.25 m (Shift: 2 m)</dd>
+        <dt>[ ]</dt><dd>Rotate 1° (Shift: 15°)</dd>
+        <dt>Shift + drag handle</dt><dd>Snap rotation to 5°</dd>
+        <dt>Ctrl+C / Ctrl+V</dt><dd>Copy, then paste at the cursor</dd>
+        <dt>Ctrl+D</dt><dd>Copy in place, offset 6 m</dd>
+        <dt>Ctrl+G</dt><dd>Merge selected (Shift to unmerge)</dd>
+        <dt>Ctrl+Z / Ctrl+Y</dt><dd>Undo, redo</dd>
+        <dt>Delete</dt><dd>Delete selected</dd>
+        <dt>Esc</dt><dd>Cancel drawing, clear measurement or selection</dd>
+      </dl>
+    </details>
+  </section>
+
+  <footer>
+    Measurements from aerial imagery are approximate (expect ±1–2 m), and the photo may be several years old. Check anything near a threshold with a tape on site. This is for optioneering and discussion; the planning submission needs licensed OS mapping and the architect's drawings.
+  </footer>
+</aside>
+
+<main id="mapWrap">
+  <div id="map"></div>
+  <div id="status"></div>
+  <div id="toast" hidden></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
+<script>
+'use strict';
+/* ================= constants & helpers ================= */
+const R_EARTH = 6378137, D2R = Math.PI / 180, YD = 0.9144;
+const YD45 = 45 * YD, YD50 = 50 * YD, YD90 = 90 * YD, MARGIN = 3 * YD; // 41.148, 45.72, 82.296, 2.7432
+const PC = window.polygonClipping;
+const KEY = 'fairfield-optioneering-v1';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => 's' + Math.random().toString(36).slice(2, 10);
+const norm = a => ((a % 360) + 360) % 360;
+const snap = (v, step) => Math.round(v / step) * step;
+const f2 = v => (+v).toFixed(2);
+const fmtM = v => `${(+v).toFixed(1)} m`;
+const ydTxt = v => { const y = v / YD; return (Math.abs(y - Math.round(y)) < 0.05 ? Math.round(y) : y.toFixed(1)) + ' yd'; };
+const clone = o => JSON.parse(JSON.stringify(o));
+const COLORS = ['#4cc9f0', '#f72585', '#b8f35a', '#ffd166', '#c77dff', '#ff8fab'];
+let colorIdx = 0;
+
+/* ================= state ================= */
+let state = null;            // {origin, options:[{id,name,shapes}], current, basemap}
+const sel = new Set();
+let mode = 'select';
+let undoStack = [], redoStack = [];
+let clipboard = null, lastMouse = null, shiftDown = false, showLabels = true;
+let drag = null, draft = null, measure = null, suppressUntil = 0, statusExtra = '';
+let lastChecks = { items: [], tables: [], conflicts: new Set(), empty: true, noHard: false, noLimit: true };
+
+const shapes = () => state.options[state.current].shapes;
+const byId = id => shapes().find(s => s.id === id);
+const selected = () => [...sel].map(byId).filter(Boolean);
+const single = () => { const s = selected(); return s.length === 1 ? s[0] : null; };
+
+/* ================= projection: local metres (x east, y north) about a site origin ================= */
+function ensureOrigin() { if (!state.origin) { const c = map.getCenter(); state.origin = { lat: c.lat, lng: c.lng }; } }
+function toLL(p) { const o = state.origin; return [o.lat + p[1] / R_EARTH / D2R, o.lng + p[0] / (R_EARTH * Math.cos(o.lat * D2R)) / D2R]; }
+function toXY(ll) { const o = state.origin; const lat = ll.lat ?? ll[0], lng = ll.lng ?? ll[1];
+  return [(lng - o.lng) * D2R * R_EARTH * Math.cos(o.lat * D2R), (lat - o.lat) * D2R * R_EARTH]; }
+
+/* ================= geometry ================= */
+// rotate clockwise by deg (bearing convention)
+function rot(p, deg) { const t = deg * D2R, c = Math.cos(t), s = Math.sin(t); return [p[0] * c + p[1] * s, -p[0] * s + p[1] * c]; }
+function tf(s) { return p => { const q = rot(p, s.rot || 0); return [q[0] + s.x, q[1] + s.y]; }; }
+const mapMP = (mp, f) => mp.map(poly => poly.map(ring => ring.map(f)));
+const bearing = (a, b) => norm(Math.atan2(b[0] - a[0], b[1] - a[1]) / D2R);
+function circ(cx, cy, r, n = 96) { const a = []; for (let i = 0; i < n; i++) { const t = 2 * Math.PI * i / n; a.push([cx + r * Math.sin(t), cy + r * Math.cos(t)]); } return a; }
+function rectRing(w, h, cx = 0, cy = 0) { return [[cx - w / 2, cy - h / 2], [cx + w / 2, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2]]; }
+function roundRect(w, h, d, seg = 10) {
+  if (d <= 0) return rectRing(w, h);
+  const a = [];
+  for (const [cx, cy, a0] of [[w / 2, h / 2, 0], [w / 2, -h / 2, 90], [-w / 2, -h / 2, 180], [-w / 2, h / 2, 270]])
+    for (let i = 0; i <= seg; i++) { const t = (a0 + 90 * i / seg) * D2R; a.push([cx + d * Math.sin(t), cy + d * Math.cos(t)]); }
+  return a;
+}
+const memo = new Map();
+function memoize(key, fn) { if (memo.has(key)) return memo.get(key); const v = fn(); if (memo.size > 400) memo.clear(); memo.set(key, v); return v; }
+function unionAll(list) {
+  list = list.filter(g => g && g.length); if (!list.length) return []; if (list.length === 1) return list[0];
+  try { return PC.union(...list); } catch (e) {
+    // polygon-clipping can trip on near-degenerate input; fall back to adding parts one at a time and skipping any that fail
+    let acc = list[0];
+    for (const g of list.slice(1)) { try { acc = PC.union(acc, g); } catch (e2) { /* skip this part */ } }
+    return acc;
+  }
+}
+const sqDims = s => ({ W: s.n * s.sw, L: s.pitch + 2 * s.ends });
+
+function localGeom(s) {
+  switch (s.kind) {
+    case 'rect': return [[rectRing(s.w, s.h)]];
+    case 'circle': return [[circ(0, 0, s.r)]];
+    case 'poly': return [[s.pts.map(p => p.slice())]];
+    case 'square': { const { W, L } = sqDims(s); return [[rectRing(W, L)]]; }
+    case 'union': return memoize('u' + JSON.stringify(s.children), () => unionAll(s.children.map(c => mapMP(localGeom(c), tf(c)))));
+  }
+  return [];
+}
+function offsetLocal(s, d) {
+  switch (s.kind) {
+    case 'rect': return [[roundRect(s.w, s.h, d)]];
+    case 'circle': return [[circ(0, 0, s.r + d)]];
+    case 'square': { const { W, L } = sqDims(s); return [[roundRect(W, L, d)]]; }
+    case 'poly': return memoize('o' + d + JSON.stringify(s.pts), () => {
+      const parts = [[s.pts]], n = s.pts.length;
+      for (let i = 0; i < n; i++) {
+        const a = s.pts[i], b = s.pts[(i + 1) % n];
+        parts.push([[circ(a[0], a[1], d, 32)]]);
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len * d, ny = dx / len * d;
+        parts.push([[[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]]]);
+      }
+      return unionAll(parts);
+    });
+    case 'union': return memoize('ou' + d + JSON.stringify(s.children), () => unionAll(s.children.map(c => mapMP(offsetLocal(c, d), tf(c)))));
+  }
+  return [];
+}
+const worldGeom = s => mapMP(localGeom(s), tf(s));
+
+function stumpsLocal(s) {
+  const out = [], W = s.n * s.sw;
+  for (let i = 0; i < s.n; i++) { const x = -W / 2 + s.sw * (i + 0.5); out.push({ strip: i, a: [x, -s.pitch / 2], b: [x, s.pitch / 2], c: [x, 0] }); }
+  return out;
+}
+function stumpsWorld(s) { const f = tf(s); return stumpsLocal(s).map(o => ({ strip: o.strip, a: f(o.a), b: f(o.b), c: f(o.c) })); }
+function boundaryLocal(s, R) {
+  return memoize(`b${s.n},${s.sw},${s.pitch},${R},${s.bnd.from}`, () => {
+    const cs = [];
+    for (const o of stumpsLocal(s)) {
+      if (s.bnd.from === 'centre') cs.push([[circ(o.c[0], o.c[1], R, 128)]]);
+      else { cs.push([[circ(o.a[0], o.a[1], R, 128)]]); cs.push([[circ(o.b[0], o.b[1], R, 128)]]); }
+    }
+    return unionAll(cs);
+  });
+}
+
+// measurement helpers
+function segDist(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy; let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }
+function ringDist(p, ring) { let m = Infinity; for (let i = 0; i < ring.length; i++) m = Math.min(m, segDist(p, ring[i], ring[(i + 1) % ring.length])); return m; }
+function inRing(p, ring) { let inside = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if (((yi > p[1]) !== (yj > p[1])) && (p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi)) inside = !inside; } return inside; }
+const inMP = (p, mp) => mp.some(poly => inRing(p, poly[0]) && !poly.slice(1).some(h => inRing(p, h)));
+function outlineDist(p, mp) { let m = Infinity; for (const poly of mp) for (const ring of poly) m = Math.min(m, ringDist(p, ring)); return m; }
+const solidDist = (p, mp) => inMP(p, mp) ? 0 : outlineDist(p, mp);
+function polyDist(A, B) { let m = Infinity; for (const poly of A) for (const ring of poly) for (const p of ring) m = Math.min(m, outlineDist(p, B)); for (const poly of B) for (const ring of poly) for (const p of ring) m = Math.min(m, outlineDist(p, A)); return m; }
+function ringArea(r) { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a / 2); }
+const areaMP = mp => mp.reduce((t, poly) => t + ringArea(poly[0]) - poly.slice(1).reduce((h, r) => h + ringArea(r), 0), 0);
+function bboxMP(mp) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const poly of mp) for (const ring of poly) for (const [x, y] of ring) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } return { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }; }
+function intersects(A, B) { try { return PC.intersection(A, B).length > 0; } catch (e) { return false; } }
+
+/* ================= compliance checks ================= */
+function computeChecks() {
+  const res = { items: [], tables: [], conflicts: new Set(), empty: true, noHard: false, noLimit: true };
+  if (!state.origin) return res;
+  const list = shapes().filter(s => !s.hidden);
+  const hard = list.filter(s => s.role === 'hard' && s.kind !== 'square');
+  const limits = list.filter(s => s.role === 'limit' && s.kind !== 'square');
+  const bounds = list.filter(s => s.role === 'boundary' && s.kind !== 'square');
+  const squares = list.filter(s => s.kind === 'square');
+  res.noLimit = !limits.length;
+  const G = new Map(), geom = s => { if (!G.has(s.id)) G.set(s.id, worldGeom(s)); return G.get(s.id); };
+
+  for (const sq of squares) {
+    res.empty = false;
+    const R = sq.bnd.R, m = sq.bnd.margin || 0;
+    const origins = stumpsWorld(sq).map(o => ({ strip: o.strip,
+      pts: sq.bnd.from === 'centre' ? [{ p: o.c, end: 'pitch centre' }] : [{ p: o.a, end: 'end A' }, { p: o.b, end: 'end B' }] }));
+    if (sq.bnd.on) {
+      if (!hard.length) res.noHard = true;
+      for (const h of hard) {
+        let best = { d: Infinity };
+        for (const o of origins) for (const q of o.pts) { const d = solidDist(q.p, geom(h)); if (d < best.d) best = { d, strip: o.strip, end: q.end }; }
+        const toB = best.d - R, slack = toB - m;
+        let status, text;
+        if (toB < 0) { status = 'fail'; text = `${fmtM(-toB)} inside the ${ydTxt(R)} boundary`; }
+        else if (slack < 0) { status = 'fail'; text = `${fmtM(-slack)} inside the safety margin`; }
+        else { status = slack < 2 ? 'warn' : 'ok'; text = `${fmtM(slack)} clear of the safety margin`; }
+        if (status === 'fail') res.conflicts.add(h.id);
+        res.items.push({ status, title: `${h.name} and ${sq.name}`, text,
+          sub: `Nearest is strip ${best.strip + 1}, ${best.end}: ${fmtM(best.d)} away. Needs ${fmtM(R + m)} (${f2(R)} m boundary + ${f2(m)} m margin).` });
+      }
+    }
+    if (limits.length || hard.length) {
+      const rows = origins.map(o => {
+        let best = { d: Infinity, by: '–' };
+        for (const q of o.pts) {
+          for (const l of limits) { const d = outlineDist(q.p, geom(l)); if (d < best.d) best = { d, by: l.name }; }
+          for (const h of hard) { const d = solidDist(q.p, geom(h)); if (d < best.d) best = { d, by: h.name }; }
+        }
+        return { strip: o.strip + 1, avail: best.d - m, by: best.by };
+      });
+      res.tables.push({ sq, rows, m });
+    }
+  }
+  for (const b of bounds) {
+    res.empty = false;
+    const inner = geom(b), m = b.offset || 0, zone = m > 0 ? mapMP(offsetLocal(b, m), tf(b)) : inner;
+    if (!hard.length) res.noHard = true;
+    for (const h of hard) {
+      const g = geom(h); let status, text;
+      if (intersects(g, inner)) { status = 'fail'; text = `Inside the boundary`; }
+      else if (m > 0 && intersects(g, zone)) { status = 'fail'; text = `Inside the ${f2(m)} m safety margin`; }
+      else { const d = polyDist(g, zone); status = d < 2 ? 'warn' : 'ok'; text = `${fmtM(d)} clear${m > 0 ? ' of the safety margin' : ' of the boundary'}`; }
+      if (status === 'fail') res.conflicts.add(h.id);
+      res.items.push({ status, title: `${h.name} and ${b.name}`, text });
+    }
+  }
+  return res;
+}
+
+/* ================= drawing spec (shared by the map and the PNG export) ================= */
+function shapeSpec(s, ctx) {
+  const f = tf(s), col = s.color || '#4cc9f0';
+  const bad = ctx.conflicts.has(s.id), on = ctx.sel.has(s.id);
+  const stroke = bad ? '#ff3b30' : col;
+  const thinFill = s.kind === 'union' || s.role === 'boundary' || s.role === 'limit';
+  const body = { mp: worldGeom(s), style: { color: on ? '#00e5ff' : stroke, weight: on ? 3.5 : (s.role === 'limit' ? 3 : 2.2),
+    dashArray: on ? '8 5' : (s.role === 'limit' ? '10 4' : null), fillColor: stroke, fillOpacity: s.kind === 'square' ? 0.32 : thinFill ? 0.07 : 0.25, opacity: 1 } };
+  const ex = [];
+  if (s.offset > 0 && s.kind !== 'square')
+    ex.push({ t: 'poly', pane: 'zones', mp: mapMP(offsetLocal(s, s.offset), f), style: { color: s.role === 'boundary' ? '#ff9f1c' : col, weight: 2, dashArray: '8 6', fill: false } });
+
+  let label = null, sub = '';
+  if (s.kind === 'square') {
+    const { W, L } = sqDims(s);
+    for (let i = 1; i < s.n; i++) { const x = -W / 2 + s.sw * i; ex.push({ t: 'line', pane: 'decor', pts: [f([x, -L / 2]), f([x, L / 2])], style: { color: '#ffffff', weight: 1, opacity: 0.55 } }); }
+    for (const o of stumpsLocal(s)) {
+      for (const p of [o.a, o.b]) {
+        ex.push({ t: 'line', pane: 'decor', pts: [f([p[0] - 1.32, p[1]]), f([p[0] + 1.32, p[1]])], style: { color: '#ffffff', weight: 1.5 } });
+        ex.push({ t: 'dot', pane: 'decor', p: f(p), r: 2.6, style: { color: '#111', weight: 1, fillColor: '#ffffff', fillOpacity: 1 } });
+      }
+      ex.push({ t: 'label', p: f([o.a[0], -L / 2 - 1.8]), text: String(o.strip + 1), cls: 'tiny' });
+    }
+    ex.push({ t: 'label', p: f([W / 2 + 2.2, -s.pitch / 2]), text: 'A', cls: 'tiny' });
+    ex.push({ t: 'label', p: f([W / 2 + 2.2, s.pitch / 2]), text: 'B', cls: 'tiny' });
+    if (s.bnd.on) {
+      const R = s.bnd.R, m = s.bnd.margin || 0;
+      ex.push({ t: 'poly', pane: 'zones', mp: mapMP(boundaryLocal(s, R), f), style: { color: '#ffffff', weight: 2.2, fillColor: '#ffffff', fillOpacity: 0.05 } });
+      if (m > 0) ex.push({ t: 'poly', pane: 'zones', mp: mapMP(boundaryLocal(s, R + m), f), style: { color: '#ff9f1c', weight: 2, dashArray: '8 6', fill: false } });
+      if (s.bnd.max) ex.push({ t: 'poly', pane: 'zones', mp: mapMP(boundaryLocal(s, YD90), f), style: { color: '#ffffff', weight: 1.5, dashArray: '2 6', fill: false } });
+      const top = (s.bnd.from === 'centre' ? 0 : s.pitch / 2) + R;
+      if (ctx.labels) placeLabel(ex, s, 'ring', f([0, top - 3.5]), { text: `Boundary ${f2(R)} m (${ydTxt(R)})`, sub: m > 0 ? `+ ${f2(m)} m (${ydTxt(m)}) safety margin` : '', cls: 'ring' });
+    }
+    label = f([0, L / 2 + 4.5]); sub = `${s.n} strips · ${f2(W)} × ${f2(L)} m`;
+  } else if (s.kind === 'rect') {
+    if (s.detail === 'padel') padelDetail(s, f, ex);
+    label = s.detail === 'padel' ? f([0, s.h / 2 + 3.5]) : f([0, 0]);
+    sub = `${f2(s.w)} × ${f2(s.h)} m · ${Math.round(s.w * s.h)} m²`;
+  } else if (s.kind === 'circle') {
+    label = f([0, 0]); sub = `r ${f2(s.r)} m (${ydTxt(s.r)})`;
+  } else {
+    const lg = localGeom(s), bb = bboxMP(lg); label = f([bb.cx, bb.cy]); sub = `${Math.round(areaMP(lg))} m²`;
+  }
+  if (ctx.labels && label && !s.noLabel) placeLabel(ex, s, 'name', label, { text: s.name + (s.locked ? ' (locked)' : ''), sub });
+  return { body, ex };
+}
+// A label sits at its default spot plus any offset the user dragged it by. The offset is kept in the
+// shape's own frame, so the label travels and turns with the shape. Far-moved labels get a leader line.
+function placeLabel(ex, s, key, base, props) {
+  const off = s.labOff && s.labOff[key];
+  let p = base;
+  if (off) {
+    const v = rot(off, s.rot || 0); p = [base[0] + v[0], base[1] + v[1]];
+    if (Math.hypot(off[0], off[1]) > 4) ex.push({ t: 'line', pane: 'decor', pts: [base, p], style: { color: '#ffffff', weight: 1, opacity: 0.75, dashArray: '2 3' } });
+  }
+  ex.push(Object.assign({ t: 'label', p, drag: { id: s.id, key, base } }, props));
+}
+function padelDetail(s, f, ex) {
+  const wall = 0.581, iw = s.w - 2 * wall, ih = s.h - 2 * wall;
+  const line = (ring, st) => ex.push({ t: 'line', pane: 'decor', pts: [...ring, ring[0]].map(f), style: st });
+  line(rectRing(iw, ih), { color: '#ffe8a3', weight: 1, opacity: 0.9 });
+  const x0 = -iw / 2 + 2.0, frameW = 10.96, frameH = 20.93;
+  [x0, x0 + frameW + 2.0].forEach((x, i) => {
+    const cx = x + frameW / 2;
+    line(rectRing(frameW, frameH, cx, 0), { color: '#ffffff', weight: 1, opacity: 0.6, dashArray: '3 3' });
+    line(rectRing(10, 20, cx, 0), { color: '#ffffff', weight: 1.6 });
+    ex.push({ t: 'line', pane: 'decor', pts: [f([cx - 5, 0]), f([cx + 5, 0])], style: { color: '#ffffff', weight: 1, opacity: 0.8 } });
+    ex.push({ t: 'label', p: f([cx, 5]), text: `Court ${i + 1}`, cls: 'tiny' });
+  });
+  const entX = (x0 + 2 * frameW + 2.0 + iw / 2) / 2;
+  ex.push({ t: 'label', p: f([entX, 0]), text: 'Entrance', cls: 'tiny' });
+}
+
+/* ================= map ================= */
+const map = L.map('map', { maxZoom: 22, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, boxZoom: false, keyboard: false });
+for (const [n, z] of [['zones', 405], ['bodies', 410], ['decor', 415], ['preview', 420], ['labels', 610], ['handles', 650]]) map.createPane(n).style.zIndex = z;
+L.control.scale({ imperial: true, metric: true, maxWidth: 160, position: 'bottomright' }).addTo(map);
+const ESRI_ATTR = 'Imagery © Esri, Maxar, Earthstar Geographics and the GIS User Community';
+const basemaps = {
+  esri: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 22, crossOrigin: 'anonymous', attribution: ESRI_ATTR }),
+  clarity: L.tileLayer('https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 22, crossOrigin: 'anonymous', attribution: ESRI_ATTR + ' (Clarity)' }),
+  streets: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 22, crossOrigin: 'anonymous', attribution: 'Map © Esri and contributors' }),
+};
+let currentBase = null;
+function setBasemap(k) { if (!basemaps[k]) k = 'esri'; if (currentBase) map.removeLayer(currentBase); currentBase = basemaps[k].addTo(map); state.basemap = k; $('#basemap').value = k; }
+
+const decoGroup = L.layerGroup().addTo(map), handleGroup = L.layerGroup().addTo(map), previewGroup = L.layerGroup().addTo(map);
+const bodies = new Map();
+const llMP = mp => mp.map(poly => poly.map(ring => ring.map(toLL)));
+
+function addPrim(g, e) {
+  const st = Object.assign({ interactive: false, pane: e.pane || 'decor' }, e.style);
+  if (e.t === 'poly') L.polygon(llMP(e.mp), st).addTo(g);
+  else if (e.t === 'line') L.polyline(e.pts.map(toLL), st).addTo(g);
+  else if (e.t === 'dot') L.circleMarker(toLL(e.p), Object.assign(st, { radius: e.r })).addTo(g);
+  else if (e.t === 'label') {
+    const movable = !!e.drag && mode === 'select';
+    const mk = L.marker(toLL(e.p), { pane: 'labels', interactive: movable, draggable: movable, keyboard: false,
+      icon: L.divIcon({ className: 'lbl ' + (e.cls || '') + (movable ? ' drag' : ''), html: `<span${movable ? ' title="Drag to move this label. Double-click to put it back."' : ''}>${esc(e.text)}${e.sub ? `<small>${esc(e.sub)}</small>` : ''}</span>`, iconSize: [0, 0] }) }).addTo(g);
+    if (movable) {
+      const { id, key, base } = e.drag;
+      mk.on('dragstart', () => { drag = { type: 'label', pre: serialize() }; });
+      mk.on('dragend', () => {
+        const s = byId(id), pre = drag && drag.pre;
+        drag = null; suppressUntil = performance.now() + 350;
+        if (s) {
+          const P = toXY(mk.getLatLng()), off = rot([P[0] - base[0], P[1] - base[1]], -(s.rot || 0));
+          s.labOff = Object.assign({}, s.labOff, { [key]: [+off[0].toFixed(2), +off[1].toFixed(2)] });
+          pushUndo(pre);
+        }
+        refresh();
+      });
+      mk.on('click', ev => { if (ev.originalEvent.shiftKey) { sel.has(id) ? sel.delete(id) : sel.add(id); } else { sel.clear(); sel.add(id); } refresh(); });
+      mk.on('dblclick', ev => { L.DomEvent.stop(ev); const s = byId(id); if (s && s.labOff && s.labOff[key]) act(() => { delete s.labOff[key]; }); });
+    }
+  }
+}
+
+function renderMap() {
+  if (!state.origin || !map._loaded) return;
+  const list = shapes(), ctx = { conflicts: lastChecks.conflicts, sel, labels: showLabels };
+  const live = new Set(list.filter(s => !s.hidden).map(s => s.id));
+  for (const [id, b] of bodies) if (!live.has(id)) { b.remove(); bodies.delete(id); }
+  decoGroup.clearLayers();
+  for (const s of list) {
+    if (s.hidden) continue;
+    const sp = shapeSpec(s, ctx);
+    let b = bodies.get(s.id);
+    if (!b) {
+      b = L.polygon(llMP(sp.body.mp), { pane: 'bodies', bubblingMouseEvents: false });
+      const id = s.id; b.on('mousedown', e => startMove(id, e));
+      bodies.set(s.id, b); b.addTo(map);
+    } else b.setLatLngs(llMP(sp.body.mp));
+    b.setStyle(sp.body.style);
+    for (const e of sp.ex) addPrim(decoGroup, e);
+  }
+  if (!drag) list.filter(s => !s.hidden).map(s => [s, areaMP(localGeom(s))]).sort((a, b) => b[1] - a[1]).forEach(([s]) => bodies.get(s.id)?.bringToFront());
+  renderHandles();
+}
+
+/* ---------- handles: rotate, resize, vertices ---------- */
+function handleIcon(cls, size) { return L.divIcon({ className: cls, iconSize: [size, size] }); }
+function renderHandles() {
+  if (drag && drag.type !== 'move') return;
+  handleGroup.clearLayers();
+  if (mode !== 'select') return;
+  const po = state.plan;
+  if (planEdit && po && planSrc && po.visible && !po.locked) {
+    const pivot = [po.x, po.y], tip = (() => { const v = rot([0, po.h * planMpp(po) / 2 + 8], po.rot); return [po.x + v[0], po.y + v[1]]; })();
+    L.polyline([toLL(pivot), toLL(tip)], { pane: 'decor', interactive: false, color: '#ff9f1c', weight: 1.5, dashArray: '3 4' }).addTo(handleGroup);
+    const pm = L.marker(toLL(tip), { pane: 'handles', draggable: true, icon: handleIcon('h-rot plan', 18), title: 'Drag to rotate the plan. Hold Shift to snap to 1°.' }).addTo(handleGroup);
+    pm.on('dragstart', () => { drag = { type: 'planrot', a0: bearing(pivot, tip), rot0: po.rot, pre: serialize() }; });
+    pm.on('drag', e => { let r = norm(drag.rot0 + bearing(pivot, toXY(e.latlng)) - drag.a0); if (shiftDown) r = norm(snap(r, 1)); po.rot = r; renderPlan(); statusExtra = `Plan rotation ${r.toFixed(1)}°`; updateStatus(); });
+    pm.on('dragend', endHandleDrag);
+  }
+  const ss = selected().filter(s => !s.hidden && !s.locked);
+  if (!ss.length) return;
+  let pivot, rad, dir;
+  if (ss.length === 1) {
+    const s = ss[0]; pivot = [s.x, s.y]; dir = s.rot || 0;
+    let m = 0; for (const poly of worldGeom(s)) for (const p of poly[0]) m = Math.max(m, Math.hypot(p[0] - s.x, p[1] - s.y));
+    rad = m + 6;
+  } else {
+    const all = ss.flatMap(worldGeom), bb = bboxMP(all); pivot = [bb.cx, bb.cy]; dir = 0;
+    rad = Math.hypot(bb.x1 - bb.x0, bb.y1 - bb.y0) / 2 + 6;
+  }
+  const hp = (() => { const v = rot([0, rad], dir); return [pivot[0] + v[0], pivot[1] + v[1]]; })();
+  L.polyline([toLL(pivot), toLL(hp)], { pane: 'decor', interactive: false, color: '#00e5ff', weight: 1.5, dashArray: '3 4' }).addTo(handleGroup);
+  const rm = L.marker(toLL(hp), { pane: 'handles', draggable: true, icon: handleIcon('h-rot', 18), title: 'Drag to rotate. Hold Shift to snap to 5°.' }).addTo(handleGroup);
+  rm.on('dragstart', () => { drag = { type: 'rotate', pivot, a0: bearing(pivot, hp), orig: ss.map(s => ({ s, x: s.x, y: s.y, rot: s.rot || 0 })), pre: serialize() }; });
+  rm.on('drag', e => {
+    let d = bearing(drag.pivot, toXY(e.latlng)) - drag.a0;
+    if (shiftDown) { const base = drag.orig.length === 1 ? drag.orig[0].rot : 0; d = snap(base + d, 5) - base; }
+    for (const o of drag.orig) { o.s.rot = norm(o.rot + d); const v = rot([o.x - drag.pivot[0], o.y - drag.pivot[1]], d); o.s.x = drag.pivot[0] + v[0]; o.s.y = drag.pivot[1] + v[1]; }
+    statusExtra = drag.orig.length === 1 ? `Rotation ${norm(drag.orig[0].s.rot).toFixed(1)}°` : `Rotating group ${norm(d).toFixed(1)}°`;
+    scheduleRender();
+  });
+  rm.on('dragend', endHandleDrag);
+
+  if (ss.length !== 1) return;
+  const s = ss[0], f = tf(s);
+  const addPt = (local, onDrag) => {
+    const m = L.marker(toLL(f(local)), { pane: 'handles', draggable: true, icon: handleIcon('h-pt', 11) }).addTo(handleGroup);
+    m.on('dragstart', () => { drag = { type: 'resize', pre: serialize(), s0: clone(s) }; });
+    m.on('drag', e => { onDrag(toXY(e.latlng)); scheduleRender(); });
+    m.on('dragend', endHandleDrag);
+  };
+  if (s.kind === 'rect') {
+    for (const c of rectRing(s.w, s.h)) addPt(c, P => {
+      const s0 = drag.s0, Q = tf(s0)([-Math.sign(c[0]) * s0.w / 2, -Math.sign(c[1]) * s0.h / 2]);
+      const v = rot([P[0] - Q[0], P[1] - Q[1]], -s0.rot);
+      s.w = Math.max(0.2, Math.abs(v[0])); s.h = Math.max(0.2, Math.abs(v[1]));
+      const half = rot([Math.sign(v[0]) * s.w / 2, Math.sign(v[1]) * s.h / 2], s0.rot); s.x = Q[0] + half[0]; s.y = Q[1] + half[1];
+      statusExtra = `${f2(s.w)} × ${f2(s.h)} m`;
+    });
+  } else if (s.kind === 'circle') {
+    addPt([s.r, 0], P => { s.r = Math.max(0.2, Math.hypot(P[0] - s.x, P[1] - s.y)); statusExtra = `Radius ${f2(s.r)} m (${ydTxt(s.r)})`; });
+  } else if (s.kind === 'poly') {
+    s.pts.forEach((p, i) => addPt(p, P => { s.pts[i] = rot([P[0] - s.x, P[1] - s.y], -s.rot); }));
+  }
+}
+function endHandleDrag() { if (drag) pushUndo(drag.pre); drag = null; statusExtra = ''; suppressUntil = performance.now() + 350; refresh(); }
+
+/* ---------- moving shapes ---------- */
+function startMove(id, e) {
+  if (mode !== 'select') return;
+  const oe = e.originalEvent; if (oe.button !== 0) return;
+  L.DomEvent.preventDefault(oe);
+  if (oe.shiftKey || oe.ctrlKey || oe.metaKey) {
+    if (sel.has(id)) { sel.delete(id); refresh(); return; }
+    sel.add(id);
+  } else if (!sel.has(id)) { sel.clear(); sel.add(id); }
+  const movers = selected().filter(s => !s.locked && !s.hidden);
+  refresh();
+  if (!movers.length) { if (byId(id)?.locked) toast('This shape is locked. Unlock it to move it.'); return; }
+  drag = { type: 'move', start: toXY(e.latlng), cp: e.containerPoint, orig: movers.map(s => ({ s, x: s.x, y: s.y })), pre: serialize(), moved: false };
+  map.dragging.disable();
+}
+
+/* ================= interaction ================= */
+const HINTS = {
+  select: 'Click a shape to select it; Shift-click adds more. Drag to move. Drag the round handle to rotate, or the square handles to resize. Drag a label to move it; double-click it to put it back.',
+  rect: 'Drag on the map to draw a rectangle. Set exact sizes afterwards under Selection.',
+  circle: 'Drag from the centre outwards. Set the exact radius afterwards under Selection.',
+  poly: 'Click to add corners. Double-click, press Enter or click the first corner to finish. Backspace removes the last corner.',
+  measure: 'Click two points to measure between them. Esc clears the measurement.',
+  trace: 'Hover over the plan to highlight an element, then click to turn it into a shape you can move and copy. Press V when you’re done.',
+  align: '',
+};
+const ALIGN_STEPS = ['Click a sharp point on the plan, such as a building corner (point 1 of 2).', 'Now click the same point on the aerial photo.',
+  'Click a second point on the plan, well away from the first.', 'Now click the same second point on the aerial photo.'];
+function setMode(m) {
+  if (m === 'trace' && !(state.plan && planSrc)) return;
+  if (m === 'align' && !(state.plan && planSrc)) return;
+  mode = m; draft = null; alignPts = []; traceHit = null;
+  if (m === 'align') { const o = state.plan; o.visible = true; HINTS.align = ALIGN_STEPS[0]; }
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+  map.getContainer().classList.toggle('drawing', m !== 'select');
+  if (m === 'rect' || m === 'circle') map.dragging.disable(); else map.dragging.enable();
+  if (m === 'poly' || m === 'measure') map.doubleClickZoom.disable(); else map.doubleClickZoom.enable();
+  $('#hint').textContent = HINTS[m];
+  renderPreview(); if (state.origin) renderMap(); renderPlan(); renderPlanPanel(); updateStatus();
+}
+
+map.on('mousedown', e => {
+  if (e.originalEvent.button !== 0) return;
+  if (mode === 'rect' || mode === 'circle') { L.DomEvent.preventDefault(e.originalEvent); ensureOrigin(); const p = toXY(e.latlng); draft = { type: mode, a: p, b: p }; renderPreview(); }
+});
+map.on('mousemove', e => {
+  lastMouse = e.latlng;
+  if (drag && drag.type === 'move') {
+    if (!drag.moved && e.containerPoint.distanceTo(drag.cp) < 3) return;
+    drag.moved = true;
+    const p = toXY(e.latlng), dx = p[0] - drag.start[0], dy = p[1] - drag.start[1];
+    for (const o of drag.orig) { o.s.x = o.x + dx; o.s.y = o.y + dy; }
+    statusExtra = `Moved ${f2(Math.hypot(dx, dy))} m`;
+    scheduleRender();
+  } else if (drag && drag.type === 'plan') {
+    const p = toXY(e.latlng); drag.moved = true;
+    state.plan.x = drag.ox + p[0] - drag.start[0]; state.plan.y = drag.oy + p[1] - drag.start[1];
+    renderPlan(); statusExtra = 'Moving plan';
+  } else if (mode === 'trace') {
+    const hit = traceAt(e.latlng); if (hit !== traceHit) { traceHit = hit; renderPreview(); }
+  } else if (draft) { draft.b = toXY(e.latlng); renderPreview(); }
+  else if (measure && !measure.b) { measure.live = toXY(e.latlng); renderPreview(); }
+  updateStatus();
+});
+document.addEventListener('mouseup', () => {
+  if (drag && drag.type === 'move') {
+    map.dragging.enable();
+    if (drag.moved) { pushUndo(drag.pre); suppressUntil = performance.now() + 350; }
+    drag = null; statusExtra = ''; refresh();
+  }
+  if (drag && drag.type === 'plan') {
+    map.dragging.enable();
+    if (drag.moved) { pushUndo(drag.pre); suppressUntil = performance.now() + 350; }
+    drag = null; statusExtra = ''; refresh();
+  }
+  if (draft && (draft.type === 'rect' || draft.type === 'circle')) finishDragDraw();
+});
+map.on('click', e => {
+  if (performance.now() < suppressUntil) return;
+  if (mode === 'select') { if (sel.size) { sel.clear(); refresh(); } return; }
+  if (!state.origin) ensureOrigin();
+  const p = toXY(e.latlng);
+  if (mode === 'poly') {
+    if (!draft) draft = { type: 'poly', pts: [], b: p };
+    if (draft.pts.length >= 3) { const first = map.latLngToContainerPoint(toLL(draft.pts[0])); if (first.distanceTo(e.containerPoint) < 10) { finishPoly(); return; } }
+    draft.pts.push(p); draft.b = p; renderPreview();
+  } else if (mode === 'measure') {
+    if (!measure || measure.b) measure = { a: p, b: null, live: p }; else measure.b = p;
+    renderPreview();
+  } else if (mode === 'trace') {
+    const hit = traceAt(e.latlng);
+    if (hit) addTraced(hit); else toast('Nothing traceable there. Only filled or closed outlines on the plan can be traced; draw anything else with the polygon tool.');
+  } else if (mode === 'align') {
+    alignPts.push(alignPts.length % 2 === 0 ? worldToPlan(state.plan, p) : p);
+    if (alignPts.length === 4) { applyAlign(); setMode('select'); return; }
+    HINTS.align = ALIGN_STEPS[alignPts.length]; $('#hint').textContent = HINTS.align; toast(HINTS.align);
+    renderPreview();
+  }
+});
+map.on('dblclick', () => { if (mode === 'poly') finishPoly(); });
+
+function finishDragDraw() {
+  const d = draft; draft = null; previewGroup.clearLayers();
+  const dx = d.b[0] - d.a[0], dy = d.b[1] - d.a[1];
+  suppressUntil = performance.now() + 350;
+  if (d.type === 'rect') {
+    if (Math.abs(dx) < 0.3 || Math.abs(dy) < 0.3) { renderPreview(); return; }
+    act(() => addShape(newShape('rect', 'Rectangle', nextColor(), { x: d.a[0] + dx / 2, y: d.a[1] + dy / 2, w: Math.abs(dx), h: Math.abs(dy) })));
+  } else {
+    const r = Math.hypot(dx, dy); if (r < 0.3) { renderPreview(); return; }
+    act(() => addShape(newShape('circle', 'Circle', nextColor(), { x: d.a[0], y: d.a[1], r })));
+  }
+  setMode('select');
+}
+function finishPoly() {
+  if (!draft || draft.type !== 'poly') return;
+  const pts = [];
+  for (const p of draft.pts) if (!pts.length || Math.hypot(p[0] - pts[pts.length - 1][0], p[1] - pts[pts.length - 1][1]) > 0.05) pts.push(p);
+  if (pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.05) pts.pop();
+  if (pts.length < 3) { toast('A polygon needs at least three corners.'); return; }
+  draft = null;
+  const bb = bboxMP([[pts]]);
+  act(() => addShape(newShape('poly', 'Polygon', nextColor(), { x: bb.cx, y: bb.cy, pts: pts.map(p => [p[0] - bb.cx, p[1] - bb.cy]) })));
+  suppressUntil = performance.now() + 350;
+  setMode('select');
+}
+
+function measureInfo() {
+  if (!measure) return null;
+  const b = measure.b || measure.live; if (!b) return null;
+  const d = Math.hypot(b[0] - measure.a[0], b[1] - measure.a[1]);
+  return { a: measure.a, b, d, brg: bearing(measure.a, b) };
+}
+function measurePrims() {
+  const m = measureInfo(); if (!m) return [];
+  const st = { color: '#fffb8f', weight: 2.5, dashArray: '6 4' };
+  return [{ t: 'line', pane: 'preview', pts: [m.a, m.b], style: st },
+    { t: 'dot', pane: 'preview', p: m.a, r: 4, style: { color: '#111', weight: 1, fillColor: '#fffb8f', fillOpacity: 1 } },
+    { t: 'dot', pane: 'preview', p: m.b, r: 4, style: { color: '#111', weight: 1, fillColor: '#fffb8f', fillOpacity: 1 } },
+    { t: 'label', p: [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2], text: `${f2(m.d)} m · ${ydTxt(m.d)}`, sub: `bearing ${m.brg.toFixed(0)}°`, cls: 'measure' }];
+}
+function renderPreview() {
+  previewGroup.clearLayers();
+  if (!state.origin) return;
+  for (const p of measurePrims()) addPrim(previewGroup, p);
+  if (mode === 'trace' && traceHit && state.plan) {
+    const o = state.plan, ring = traceHit.pts.map(([u, v]) => planToWorld(o, u, v));
+    addPrim(previewGroup, { t: 'poly', pane: 'preview', mp: [[ring]], style: { color: '#00e5ff', weight: 3, fillColor: '#00e5ff', fillOpacity: 0.25 } });
+    const bb = bboxMP([[ring]]);
+    addPrim(previewGroup, { t: 'label', p: [bb.cx, bb.cy], text: `${Math.round(ringArea(ring))} m²`, sub: 'click to trace' });
+  }
+  if (mode === 'align' && state.plan) {
+    alignPts.forEach((q, i) => {
+      const w = i % 2 === 0 ? planToWorld(state.plan, q[0], q[1]) : q;
+      addPrim(previewGroup, { t: 'dot', pane: 'preview', p: w, r: 6, style: { color: '#111', weight: 2, fillColor: i % 2 === 0 ? '#ff9f1c' : '#00e5ff', fillOpacity: 1 } });
+      addPrim(previewGroup, { t: 'label', p: [w[0], w[1] + 3], text: `${i % 2 === 0 ? 'Plan' : 'Photo'} ${Math.floor(i / 2) + 1}`, cls: 'tiny' });
+    });
+  }
+  if (!draft) return;
+  const st = { color: '#00e5ff', weight: 2, dashArray: '6 4', fillColor: '#00e5ff', fillOpacity: 0.12 };
+  const { a, b } = draft;
+  if (draft.type === 'rect') {
+    const w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]);
+    addPrim(previewGroup, { t: 'poly', pane: 'preview', mp: [[rectRing(w, h, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2)]], style: st });
+    addPrim(previewGroup, { t: 'label', p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], text: `${f2(w)} × ${f2(h)} m` });
+  } else if (draft.type === 'circle') {
+    const r = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    addPrim(previewGroup, { t: 'poly', pane: 'preview', mp: [[circ(a[0], a[1], r)]], style: st });
+    addPrim(previewGroup, { t: 'line', pane: 'preview', pts: [a, b], style: { color: '#00e5ff', weight: 1.5 } });
+    addPrim(previewGroup, { t: 'label', p: a, text: `r ${f2(r)} m`, sub: ydTxt(r) });
+  } else if (draft.type === 'poly' && draft.pts.length) {
+    const pts = [...draft.pts, b];
+    addPrim(previewGroup, { t: 'line', pane: 'preview', pts, style: { color: '#00e5ff', weight: 2, dashArray: '6 4' } });
+    for (const p of draft.pts) addPrim(previewGroup, { t: 'dot', pane: 'preview', p, r: 3.5, style: { color: '#111', weight: 1, fillColor: '#00e5ff', fillOpacity: 1 } });
+    const l = draft.pts[draft.pts.length - 1];
+    addPrim(previewGroup, { t: 'label', p: [(l[0] + b[0]) / 2, (l[1] + b[1]) / 2], text: `${f2(Math.hypot(b[0] - l[0], b[1] - l[1]))} m` });
+  }
+}
+function updateStatus() {
+  const names = { select: 'Select', rect: 'Rectangle', circle: 'Circle', poly: 'Polygon', measure: 'Measure', trace: 'Trace plan', align: 'Align plan' };
+  let t = names[mode];
+  if (lastMouse) t += ` · ${lastMouse.lat.toFixed(6)}, ${lastMouse.lng.toFixed(6)}`;
+  const m = measureInfo(); if (m) t += ` · measured ${f2(m.d)} m (${ydTxt(m.d)})`;
+  if (statusExtra) t += ` · ${statusExtra}`;
+  $('#status').textContent = t;
+}
+
+/* ================= edits ================= */
+function serialize() { return JSON.stringify({ origin: state.origin, options: state.options, current: state.current, plan: state.plan || null }); }
+function pushUndo(pre) { undoStack.push(pre ?? serialize()); if (undoStack.length > 150) undoStack.shift(); redoStack.length = 0; }
+function restore(str) { const o = JSON.parse(str); state.origin = o.origin; state.options = o.options; state.current = o.current; state.plan = o.plan || null; if (state.plan && planImg.dataset.id !== state.plan.id) idbGet('plan:' + state.plan.id).then(s => { if (s) { planSrc = s; refresh(); } }); for (const id of [...sel]) if (!byId(id)) sel.delete(id); refresh(); }
+function undo() { if (!undoStack.length) return; redoStack.push(serialize()); restore(undoStack.pop()); }
+function redo() { if (!redoStack.length) return; undoStack.push(serialize()); restore(redoStack.pop()); }
+function act(fn) { pushUndo(); fn(); refresh(); }
+
+function nextColor() { return COLORS[colorIdx++ % COLORS.length]; }
+function newShape(kind, name, color, extra) {
+  ensureOrigin();
+  const c = toXY(map.getCenter());
+  return Object.assign({ id: uid(), kind, name, color, role: 'none', x: c[0], y: c[1], rot: 0, offset: 0, hidden: false, locked: false }, extra);
+}
+function addShape(s, select = true) { shapes().push(s); if (select) { sel.clear(); sel.add(s.id); } return s; }
+const PRESETS = {
+  padel: () => newShape('rect', 'Padel building', '#ffb703', { w: 31.582, h: 26.092, role: 'hard', detail: 'padel' }),
+  square: () => newShape('square', 'Cricket square', '#9ad36a', { n: 8, sw: 3.05, pitch: 20.12, ends: 2.5, bnd: { on: true, R: YD50, from: 'stump', margin: MARGIN, max: false } }),
+  c45: () => newShape('circle', 'Circle 45 yd', '#4cc9f0', { r: YD45 }),
+  c50: () => newShape('circle', 'Circle 50 yd', '#4cc9f0', { r: YD50 }),
+};
+
+function duplicate(offset = [6, -6]) {
+  const ss = selected(); if (!ss.length) return;
+  act(() => { sel.clear(); for (const s of ss) { const c = clone(s); c.id = uid(); c.name = s.name + ' copy'; c.x += offset[0]; c.y += offset[1]; c.locked = false; shapes().push(c); sel.add(c.id); } });
+  toast(`Copied ${ss.length} shape${ss.length > 1 ? 's' : ''}. Drag to place.`);
+}
+function copySel() { const ss = selected(); if (!ss.length) return; clipboard = clone(ss); toast(`Copied ${ss.length}. Press Ctrl+V to paste at the cursor.`); }
+function paste() {
+  if (!clipboard || !clipboard.length) return;
+  const bb = bboxMP(clipboard.flatMap(worldGeom));
+  let dx = 6, dy = -6;
+  if (lastMouse && map.getBounds().contains(lastMouse)) { const p = toXY(lastMouse); dx = p[0] - bb.cx; dy = p[1] - bb.cy; }
+  act(() => { sel.clear(); for (const s of clipboard) { const c = clone(s); c.id = uid(); c.x += dx; c.y += dy; c.locked = false; shapes().push(c); sel.add(c.id); } });
+}
+function deleteSel() {
+  const ss = selected(); if (!ss.length) return;
+  act(() => { const ids = new Set(ss.map(s => s.id)); const o = state.options[state.current]; o.shapes = o.shapes.filter(s => !ids.has(s.id)); sel.clear(); });
+  toast(`Deleted ${ss.length}. Ctrl+Z to undo.`);
+}
+function merge() {
+  const ss = selected();
+  if (ss.length < 2) { toast('Select two or more shapes to merge (Shift-click to add).'); return; }
+  if (ss.some(s => s.kind === 'square')) { toast('Cricket squares can’t be merged: their boundary is drawn from the stumps automatically.'); return; }
+  const bb = bboxMP(ss.flatMap(worldGeom));
+  act(() => {
+    const list = shapes(), idx = Math.min(...ss.map(s => list.indexOf(s)));
+    const children = ss.map(s => { const c = clone(s); c.x = s.x - bb.cx; c.y = s.y - bb.cy; return c; });
+    const role = ss.some(s => s.role === 'boundary') ? 'boundary' : ss.some(s => s.role === 'hard') ? 'hard' : ss[0].role;
+    const u = { id: uid(), kind: 'union', name: 'Merged shape', color: ss[0].color, role, x: bb.cx, y: bb.cy, rot: 0,
+      offset: Math.max(...ss.map(s => s.offset || 0)), hidden: false, locked: false, children };
+    const ids = new Set(ss.map(s => s.id)); const o = state.options[state.current];
+    o.shapes = o.shapes.filter(s => !ids.has(s.id)); o.shapes.splice(Math.min(idx, o.shapes.length), 0, u);
+    sel.clear(); sel.add(u.id);
+  });
+}
+function unmerge() {
+  const u = single(); if (!u || u.kind !== 'union') { toast('Select one merged shape to unmerge it.'); return; }
+  act(() => {
+    const o = state.options[state.current], idx = o.shapes.indexOf(u); sel.clear();
+    const kids = u.children.map(c => { const k = clone(c); const v = rot([c.x, c.y], u.rot); k.x = u.x + v[0]; k.y = u.y + v[1]; k.rot = norm((c.rot || 0) + u.rot); k.id = uid(); sel.add(k.id); return k; });
+    o.shapes.splice(idx, 1, ...kids);
+  });
+}
+function rotateSel(deg) {
+  const ss = selected().filter(s => !s.locked); if (!ss.length) return;
+  const bb = ss.length > 1 ? bboxMP(ss.flatMap(worldGeom)) : { cx: ss[0].x, cy: ss[0].y };
+  act(() => { for (const s of ss) { s.rot = norm((s.rot || 0) + deg); const v = rot([s.x - bb.cx, s.y - bb.cy], deg); s.x = bb.cx + v[0]; s.y = bb.cy + v[1]; } });
+}
+function nudge(dx, dy) { const ss = selected().filter(s => !s.locked); if (!ss.length) return; act(() => ss.forEach(s => { s.x += dx; s.y += dy; })); }
+function toggleLock() { const ss = selected(); if (!ss.length) return; const to = !ss.every(s => s.locked); act(() => ss.forEach(s => s.locked = to)); }
+function zoomTo(list) { list = list.filter(s => !s.hidden); if (!list.length || !state.origin) return; const bb = bboxMP(list.flatMap(worldGeom)); map.fitBounds([toLL([bb.x0, bb.y0]), toLL([bb.x1, bb.y1])], { padding: [60, 60], maxZoom: 20 }); }
+
+/* ================= panel ================= */
+function getPath(o, k) { return k.split('.').reduce((a, p) => a?.[p], o); }
+function setPath(o, k, v) { const ps = k.split('.'), last = ps.pop(); ps.reduce((a, p) => a[p], o)[last] = v; }
+const ROLE_OPTS = [['none', 'Sketch only'], ['hard', 'Hard object (building, fence, seating)'], ['boundary', 'Boundary (checks its offset ring)'], ['limit', 'Usable field edge (fence, hedge, road)']];
+function fieldsFor(s) {
+  const F = [{ k: 'name', label: 'Name', type: 'text', cls: 'wide' }];
+  if (s.kind !== 'square') F.push({ k: 'role', label: 'Treat as', type: 'select', opts: ROLE_OPTS, cls: 'half' });
+  F.push({ k: 'color', label: 'Colour', type: 'color', cls: s.kind === 'square' ? 'wide' : '' });
+  F.push({ k: 'noLabel', label: 'Hide its name label', type: 'check', cls: 'half' }, { resetLabels: true });
+  F.push({ k: 'x', label: 'East (m)', type: 'num', step: 0.25 }, { k: 'y', label: 'North (m)', type: 'num', step: 0.25 }, { k: 'rot', label: 'Rotation (°)', type: 'num', step: 1 });
+  if (s.kind === 'rect') {
+    F.push({ k: 'w', label: 'Width (m)', type: 'num', step: 0.1, min: 0.2 }, { k: 'h', label: 'Depth (m)', type: 'num', step: 0.1, min: 0.2 });
+    F.push({ k: 'detail', label: 'Show padel courts', type: 'check', on: 'padel', cls: '' });
+  }
+  if (s.kind === 'circle') F.push({ k: 'r', label: 'Radius (m)', type: 'num', step: 0.01, min: 0.2, cls: 'wide', chips: [['45 yd', YD45], ['50 yd', YD50], ['35 m (U10/11)', 35], ['30 m (U8/9)', 30]] });
+  if (s.kind === 'square') {
+    F.push({ head: 'Square' });
+    F.push({ k: 'n', label: 'Strips', type: 'num', step: 1, min: 1 }, { k: 'sw', label: 'Strip width (m)', type: 'num', step: 0.01 }, { k: 'pitch', label: 'Stump to stump', type: 'num', step: 0.01 });
+    F.push({ k: 'ends', label: 'Square beyond each set of stumps (m)', type: 'num', step: 0.1, min: 0, cls: 'wide' });
+    F.push({ head: 'Boundary' });
+    F.push({ k: 'bnd.on', label: 'Draw boundary rings and run checks', type: 'check', cls: 'wide' });
+    F.push({ k: 'bnd.R', label: 'Minimum boundary (m)', type: 'num', step: 0.01, min: 1, cls: 'wide' });
+    F.push({ chipsOnly: 'bnd.R', chips: [['50 yd', YD50], ['45 yd', YD45], ['35 m (U10/11)', 35], ['30 m (U8/9)', 30]] });
+    F.push({ k: 'bnd.margin', label: 'Safety margin beyond the boundary (m)', type: 'num', step: 0.01, min: 0, cls: 'wide' });
+    F.push({ chipsOnly: 'bnd.margin', chips: [['3 yd', MARGIN], ['5 yd', 5 * YD], ['None', 0]] });
+    F.push({ k: 'bnd.from', label: 'Measure from', type: 'select', opts: [['stump', 'Nearer middle stump'], ['centre', 'Centre of pitch']], cls: 'wide' });
+    F.push({ k: 'bnd.max', label: 'Also show the 90 yd maximum', type: 'check', cls: 'wide' });
+  } else {
+    F.push({ k: 'offset', label: 'Offset ring (m)', type: 'num', step: 0.01, min: 0, cls: 'wide', chips: [['None', 0], ['3 yd safety margin', MARGIN]] });
+  }
+  return F;
+}
+function fieldHTML(fd) {
+  if (fd.head) return `<div class="subhead">${fd.head}</div>`;
+  if (fd.resetLabels) return `<button type="button" id="p-resetLabels" class="chip" style="align-self:center;text-align:center">Reset labels</button>`;
+  const chips = list => `<div class="chips">${list.map(([l, v]) => `<button type="button" class="chip" data-set="${fd.k || fd.chipsOnly}" data-val="${v}">${l}</button>`).join('')}</div>`;
+  if (fd.chipsOnly) return chips(fd.chips);
+  const id = 'p-' + fd.k.replace('.', '-'), cls = 'f ' + (fd.cls || '');
+  let h;
+  if (fd.type === 'check') h = `<label class="${cls} chk" for="${id}"><input type="checkbox" id="${id}" data-k="${fd.k}" ${fd.on ? `data-on="${fd.on}"` : ''}><span>${fd.label}</span></label>`;
+  else if (fd.type === 'select') h = `<label class="${cls}" for="${id}"><span>${fd.label}</span><select id="${id}" data-k="${fd.k}">${fd.opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>`;
+  else if (fd.type === 'color') h = `<label class="${cls}" for="${id}"><span>${fd.label}</span><input type="color" id="${id}" data-k="${fd.k}"></label>`;
+  else if (fd.type === 'text') h = `<label class="${cls}" for="${id}"><span>${fd.label}</span><input type="text" id="${id}" data-k="${fd.k}"></label>`;
+  else h = `<label class="${cls}" for="${id}"><span>${fd.label}</span><input type="number" id="${id}" data-k="${fd.k}" data-num step="${fd.step}" ${fd.min != null ? `min="${fd.min}"` : ''} inputmode="decimal"></label>`;
+  return h + (fd.chips ? chips(fd.chips) : '');
+}
+let propsKey = '';
+function renderProps() {
+  const box = $('#props'), ss = selected();
+  const key = ss.length === 1 ? ss[0].id + ':' + ss[0].kind : 'n' + ss.length;
+  if (key !== propsKey) {
+    propsKey = key;
+    if (!ss.length) box.innerHTML = `<p class="muted" style="grid-column:1/-1">Nothing selected. Click a shape on the map, or add one above.</p>`;
+    else if (ss.length > 1) box.innerHTML = `<p class="muted" style="grid-column:1/-1">${ss.length} shapes selected. Drag any of them to move them together, use the round handle to rotate the group, or merge them into one outline.</p><dl class="read" id="p-read"></dl>`;
+    else box.innerHTML = fieldsFor(ss[0]).map(fieldHTML).join('') + `<dl class="read" id="p-read"></dl>`;
+  }
+  if (ss.length === 1) {
+    const s = ss[0];
+    box.querySelectorAll('[data-k]').forEach(el => {
+      if (el === document.activeElement) return;
+      const v = getPath(s, el.dataset.k);
+      if (el.type === 'checkbox') el.checked = el.dataset.on ? v === el.dataset.on : !!v;
+      else if (el.dataset.num !== undefined) el.value = el.dataset.k === 'n' ? v : (+(+v).toFixed(el.dataset.k === 'rot' ? 1 : 3));
+      else el.value = v ?? '';
+    });
+    box.querySelectorAll('.chip[data-set]').forEach(c => c.setAttribute('aria-pressed', String(Math.abs(getPath(s, c.dataset.set) - +c.dataset.val) < 1e-6)));
+  }
+  const read = $('#p-read'); if (!read) return;
+  const rows = [];
+  if (ss.length === 1) {
+    const s = ss[0], ll = toLL([s.x, s.y]), g = localGeom(s);
+    rows.push(['Centre', `${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}`]);
+    if (s.kind === 'circle') rows.push(['Diameter', `${f2(2 * s.r)} m`]);
+    if (s.kind === 'square') { const { W, L } = sqDims(s); rows.push(['Square', `${f2(W)} × ${f2(L)} m`]); if (s.bnd.on) rows.push(['Boundary', `${f2(s.bnd.R)} m · ${ydTxt(s.bnd.R)}`], ['To margin edge', `${f2(s.bnd.R + s.bnd.margin)} m`]); }
+    if (s.kind === 'poly' || s.kind === 'union') { const bb = bboxMP(g); rows.push(['Extent', `${f2(bb.x1 - bb.x0)} × ${f2(bb.y1 - bb.y0)} m`]); }
+    if (s.kind !== 'square') rows.push(['Area', `${Math.round(areaMP(g)).toLocaleString('en-GB')} m²`]);
+    if (s.kind === 'union') rows.push(['Made from', `${s.children.length} shapes`]);
+  } else if (ss.length > 1) {
+    const bb = bboxMP(ss.flatMap(worldGeom)); rows.push(['Extent', `${f2(bb.x1 - bb.x0)} × ${f2(bb.y1 - bb.y0)} m`]);
+  }
+  read.innerHTML = rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+}
+function sanitize(s) {
+  s.rot = norm(+s.rot || 0);
+  if (s.kind === 'rect') { s.w = Math.max(0.2, s.w); s.h = Math.max(0.2, s.h); }
+  if (s.kind === 'circle') s.r = Math.max(0.2, s.r);
+  if (s.kind === 'square') { s.n = Math.max(1, Math.min(40, Math.round(s.n))); s.sw = Math.max(0.5, s.sw); s.pitch = Math.max(5, s.pitch); s.ends = Math.max(0, s.ends); s.bnd.R = Math.max(1, s.bnd.R); s.bnd.margin = Math.max(0, s.bnd.margin); }
+  s.offset = Math.max(0, +s.offset || 0);
+  if (s.labOff && (typeof s.labOff !== 'object' || Array.isArray(s.labOff))) delete s.labOff;
+  if (!/^#[0-9a-f]{6}$/i.test(s.color || '')) s.color = '#4cc9f0';
+  if (s.children) s.children.forEach(sanitize);
+}
+function renderChecks() {
+  const c = lastChecks, box = $('#checks');
+  if (c.empty) { box.innerHTML = `<p class="muted">Add a cricket square, or set a shape to <b>Treat as: Boundary</b>, to see clearance checks. Hard objects, such as the padel building, are tested against the boundary and its safety margin.</p>`; return; }
+  const label = { ok: 'Clear', warn: 'Close', fail: 'Conflict' };
+  let h = c.items.map(it => `<div class="chk-item ${it.status}"><span class="pill">${label[it.status]}</span><div><b>${esc(it.title)}</b><div>${esc(it.text)}</div>${it.sub ? `<div class="sub">${esc(it.sub)}</div>` : ''}</div></div>`).join('');
+  if (c.noHard) h += `<p class="muted">No hard objects yet. Set <b>Treat as: Hard object</b> on buildings, fences or seating to test them.</p>`;
+  for (const t of c.tables) {
+    const from = t.sq.bnd.from === 'centre' ? 'the pitch centre' : 'the nearer middle stump';
+    h += `<table class="strips"><caption>${esc(t.sq.name)}: largest boundary each strip allows</caption><thead><tr><th>Strip</th><th>Max boundary</th><th>Limited by</th></tr></thead><tbody>${t.rows.map(r =>
+      `<tr class="${r.avail >= YD50 ? 'ok' : r.avail >= YD45 ? 'warn' : 'fail'}"><td>${r.strip}</td><td class="num">${fmtM(r.avail)} <span>${ydTxt(r.avail)}</span></td><td>${esc(r.by)}</td></tr>`).join('')}</tbody></table>
+      <p class="sub">Distance from ${from} to the nearest hard object${c.noLimit ? '' : ' or field edge'}, less the ${f2(t.m)} m safety margin. Green meets 50 yd, amber meets 45 yd only, red is under 45 yd.${c.noLimit ? ' To include fences, hedges and roads, draw the usable field edge as a polygon and set <b>Treat as: Usable field edge</b>.' : ''}</p>`;
+  }
+  box.innerHTML = h;
+}
+function kindLabel(s) { return ({ rect: () => `${f2(s.w)} × ${f2(s.h)} m`, circle: () => `r ${f2(s.r)} m`, poly: () => `${s.pts.length}-sided polygon`, square: () => `${s.n} strips`, union: () => `merged, ${s.children.length} parts` }[s.kind])() +(s.role !== 'none' && s.kind !== 'square' ? ` · ${{ hard: 'hard object', boundary: 'boundary', limit: 'field edge' }[s.role]}` : ''); }
+function renderLayers() {
+  const list = shapes(), ul = $('#layers');
+  if (!list.length) { ul.innerHTML = '<li class="muted">No shapes in this option yet.</li>'; return; }
+  ul.innerHTML = list.map(s => `<li data-id="${s.id}" class="${sel.has(s.id) ? 'on' : ''} ${s.hidden ? 'off' : ''}"><span class="sw" style="background:${s.color}"></span>
+    <button class="nm" data-act="pick">${esc(s.name)}<small>${esc(kindLabel(s))}</small></button>
+    <button class="mini" data-act="hide" aria-pressed="${!!s.hidden}">${s.hidden ? 'Show' : 'Hide'}</button>
+    <button class="mini" data-act="lock" aria-pressed="${!!s.locked}">${s.locked ? 'Locked' : 'Lock'}</button></li>`).join('');
+}
+let renamingOpt = -1;
+function renderOpts() {
+  $('#opts').innerHTML = state.options.map((o, i) => i === renamingOpt
+    ? `<li data-i="${i}"><input type="text" id="optRename" value="${esc(o.name)}" aria-label="Option name"><button class="mini" data-act="renOk">Done</button></li>`
+    : `<li data-i="${i}" class="${i === state.current ? 'on' : ''}"><button class="nm" data-act="go">${esc(o.name)}<small>${o.shapes.length} shape${o.shapes.length === 1 ? '' : 's'}</small></button>
+      <button class="mini" data-act="ren">Rename</button><button class="mini" data-act="del" ${state.options.length < 2 ? 'disabled' : ''}>Delete</button></li>`).join('');
+  const inp = $('#optRename'); if (inp) { inp.focus(); inp.select(); }
+}
+function renderPanel() {
+  const ss = selected(), n = ss.length;
+  $('#selCount').textContent = n ? `${n} selected` : '';
+  const en = { dup: n > 0, merge: n > 1, unmerge: n === 1 && ss[0].kind === 'union', del: n > 0, rotL: n > 0, rotR: n > 0, lock: n > 0, fit: n > 0 };
+  document.querySelectorAll('.acts [data-act]').forEach(b => b.disabled = !en[b.dataset.act]);
+  document.querySelector('[data-act=lock]').textContent = n && ss.every(s => s.locked) ? 'Unlock' : 'Lock';
+  $('#undoBtn').disabled = !undoStack.length; $('#redoBtn').disabled = !redoStack.length;
+  renderProps(); renderChecks(); renderLayers(); renderOpts();
+}
+
+let rafPending = false;
+function scheduleRender() {
+  if (rafPending) return; rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; lastChecks = computeChecks(); renderMap(); renderProps(); renderChecks(); updateStatus(); });
+}
+function refresh() { lastChecks = computeChecks(); renderMap(); renderPlan(); renderPreview(); renderPanel(); renderPlanPanel(); updateStatus(); saveLocal(); }
+
+let toastTimer;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 3200); }
+
+/* ================= persistence ================= */
+function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify({ ...state, view: { c: map.getCenter(), z: map.getZoom() } })); } catch (e) { } }
+function loadLocal() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.options && s.options.length) return s; } catch (e) { } return null; }
+function mpToGeo(mp) {
+  return { type: 'MultiPolygon', coordinates: mp.map(poly => poly.map(ring => {
+    const r = ring.map(p => { const ll = toLL(p); return [+ll[1].toFixed(7), +ll[0].toFixed(7)]; });
+    if (r.length && (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1])) r.push(r[0]);
+    return r; })) };
+}
+function toGeoJSON() {
+  const features = [];
+  state.options.forEach(opt => {
+    for (const s of opt.shapes) {
+      const props = { option: opt.name, name: s.name, kind: s.kind, role: s.role, rotation_deg: +(+s.rot).toFixed(2), area_m2: Math.round(areaMP(localGeom(s))) };
+      if (s.kind === 'rect') Object.assign(props, { width_m: s.w, depth_m: s.h });
+      if (s.kind === 'circle') props.radius_m = s.r;
+      if (s.kind === 'square') Object.assign(props, { strips: s.n, strip_width_m: s.sw, boundary_m: s.bnd.R, margin_m: s.bnd.margin, measured_from: s.bnd.from });
+      features.push({ type: 'Feature', properties: props, geometry: mpToGeo(worldGeom(s)) });
+      if (s.kind === 'square') {
+        features.push({ type: 'Feature', properties: { option: opt.name, name: s.name + ' middle stumps', kind: 'stumps' },
+          geometry: { type: 'MultiPoint', coordinates: stumpsWorld(s).flatMap(o => [o.a, o.b]).map(p => { const ll = toLL(p); return [+ll[1].toFixed(7), +ll[0].toFixed(7)]; }) } });
+        if (s.bnd.on) {
+          features.push({ type: 'Feature', properties: { option: opt.name, name: `${s.name} boundary ${f2(s.bnd.R)} m`, kind: 'boundary' }, geometry: mpToGeo(mapMP(boundaryLocal(s, s.bnd.R), tf(s))) });
+          if (s.bnd.margin > 0) features.push({ type: 'Feature', properties: { option: opt.name, name: `${s.name} safety margin`, kind: 'margin' }, geometry: mpToGeo(mapMP(boundaryLocal(s, s.bnd.R + s.bnd.margin), tf(s))) });
+        }
+      }
+    }
+  });
+  return { type: 'FeatureCollection', name: 'Fairfield Road optioneering', features,
+    optioneering: { version: 1, saved: new Date().toISOString(), origin: state.origin, options: state.options, current: state.current,
+      plan: state.plan || null, planSrc: state.plan ? planSrc : null } };
+}
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+function saveProject() {
+  if (!state.origin) { toast('Nothing to save yet.'); return; }
+  download(new Blob([JSON.stringify(toGeoJSON(), null, 1)], { type: 'application/geo+json' }), `fairfield-road-options-${new Date().toISOString().slice(0, 10)}.geojson`);
+}
+function openProject(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const j = JSON.parse(r.result), o = j.optioneering;
+      if (!o || !Array.isArray(o.options) || !o.origin) throw new Error('missing');
+      pushUndo();
+      state.origin = o.origin; state.options = o.options; state.current = Math.min(o.current || 0, o.options.length - 1);
+      state.options.forEach(op => op.shapes.forEach(sanitize));
+      if (o.plan && o.planSrc) { state.plan = o.plan; planSrc = o.planSrc; idbSet('plan:' + o.plan.id, o.planSrc); planEdit = false; }
+      sel.clear(); refresh(); zoomTo(shapes()); toast(`Opened ${file.name}.`);
+    } catch (e) { toast('That file isn’t a project saved from this tool. Choose a .geojson saved with Save project.'); }
+  };
+  r.readAsText(file);
+}
+
+/* ================= PNG export ================= */
+function cvPath(c, mp, P) { c.beginPath(); for (const poly of mp) for (const ring of poly) { ring.forEach((pt, i) => { const [x, y] = P(pt); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath(); } }
+function cvStyle(c, st) { c.strokeStyle = st.color || '#fff'; c.lineWidth = st.weight ?? 2; c.setLineDash(st.dashArray ? st.dashArray.split(/[ ,]+/).map(Number) : []); }
+function cvPrim(c, e, P) {
+  const st = e.style || {};
+  if (e.t === 'poly') { cvPath(c, e.mp, P); if (st.fill !== false) { c.globalAlpha = st.fillOpacity ?? 0.2; c.fillStyle = st.fillColor || st.color; c.fill('evenodd'); } c.globalAlpha = st.opacity ?? 1; cvStyle(c, st); c.stroke(); }
+  else if (e.t === 'line') { c.beginPath(); e.pts.forEach((pt, i) => { const [x, y] = P(pt); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.globalAlpha = st.opacity ?? 1; cvStyle(c, st); c.stroke(); }
+  else if (e.t === 'dot') { const [x, y] = P(e.p); c.beginPath(); c.arc(x, y, e.r, 0, 2 * Math.PI); c.globalAlpha = 1; c.fillStyle = st.fillColor || '#fff'; c.fill(); cvStyle(c, st); c.stroke(); }
+  else if (e.t === 'label') {
+    const [x, y] = P(e.p), tiny = e.cls === 'tiny';
+    c.globalAlpha = 1; c.setLineDash([]); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    const lines = [[e.text, tiny ? '500 10px "IBM Plex Mono", monospace' : '600 12px "IBM Plex Sans", sans-serif']];
+    if (e.sub) lines.push([e.sub, '500 10.5px "IBM Plex Mono", monospace']);
+    const y0 = y - (lines.length - 1) * 7;
+    lines.forEach(([t, font], i) => { c.font = font; c.lineWidth = 3.5; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(t, x, y0 + i * 14); c.fillStyle = e.cls === 'measure' ? '#fffb8f' : e.cls === 'ring' ? '#fff6d6' : '#fff'; c.fillText(t, x, y0 + i * 14); });
+  }
+  c.globalAlpha = 1; c.setLineDash([]);
+}
+function exportPNG() {
+  if (!state.origin) { toast('Nothing to export yet.'); return; }
+  const el = map.getContainer(), W = el.clientWidth, H = el.clientHeight, S = 2;
+  const cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
+  const c = cv.getContext('2d'); c.scale(S, S);
+  c.fillStyle = '#2a2f2a'; c.fillRect(0, 0, W, H);
+  const cr = el.getBoundingClientRect();
+  el.querySelectorAll('.leaflet-tile-pane img.leaflet-tile').forEach(img => {
+    if (!img.complete || !img.naturalWidth) return;
+    const r = img.getBoundingClientRect(); c.globalAlpha = +getComputedStyle(img).opacity || 1;
+    c.drawImage(img, r.left - cr.left, r.top - cr.top, r.width, r.height);
+  });
+  c.globalAlpha = 1;
+  const po = state.plan;
+  if (po && po.visible && planSrc && planImg.complete && planImg.naturalWidth) {
+    const cp = map.latLngToContainerPoint(toLL([po.x, po.y])), ep = map.latLngToContainerPoint(toLL([po.x + 100, po.y]));
+    const ppm = (ep.x - cp.x) / 100, m = planMpp(po);
+    c.save(); c.globalAlpha = po.opacity; c.globalCompositeOperation = po.blend ? 'multiply' : 'source-over';
+    c.translate(cp.x, cp.y); c.rotate(po.rot * D2R);
+    c.drawImage(planImg, -po.w * m * ppm / 2, -po.h * m * ppm / 2, po.w * m * ppm, po.h * m * ppm);
+    c.restore();
+  }
+  const P = xy => { const pt = map.latLngToContainerPoint(toLL(xy)); return [pt.x, pt.y]; };
+  const ctx = { conflicts: lastChecks.conflicts, sel: new Set(), labels: showLabels };
+  const specs = shapes().filter(s => !s.hidden).map(s => [s, shapeSpec(s, ctx)]).sort((a, b) => areaMP(localGeom(b[0])) - areaMP(localGeom(a[0])));
+  const exs = specs.flatMap(([, sp]) => sp.ex);
+  exs.filter(e => e.pane === 'zones').forEach(e => cvPrim(c, e, P));
+  specs.forEach(([, sp]) => cvPrim(c, { t: 'poly', mp: sp.body.mp, style: sp.body.style }, P));
+  exs.filter(e => e.t !== 'label' && e.pane !== 'zones').forEach(e => cvPrim(c, e, P));
+  measurePrims().filter(e => e.t !== 'label').forEach(e => cvPrim(c, e, P));
+  exs.filter(e => e.t === 'label').forEach(e => cvPrim(c, e, P));
+  measurePrims().filter(e => e.t === 'label').forEach(e => cvPrim(c, e, P));
+
+  // title block
+  const opt = state.options[state.current];
+  const lines = lastChecks.items.slice(0, 6).map(it => [it.status, `${it.title}: ${it.text}`]);
+  for (const t of lastChecks.tables) { const n50 = t.rows.filter(r => r.avail >= YD50).length, n45 = t.rows.filter(r => r.avail >= YD45).length; lines.push([n45 === t.rows.length ? (n50 === t.rows.length ? 'ok' : 'warn') : 'fail', `${t.sq.name}: ${n50}/${t.rows.length} strips allow 50 yd, ${n45}/${t.rows.length} allow 45 yd`]); }
+  c.font = '12px "IBM Plex Sans", sans-serif';
+  const bw = Math.min(W - 24, Math.max(330, ...lines.map(([, t]) => c.measureText(t).width + 40)));
+  const bh = 74 + lines.length * 17;
+  c.fillStyle = 'rgba(255,255,255,.93)'; c.fillRect(12, 12, bw, bh);
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.fillStyle = '#16231a';
+  c.font = '600 15px "IBM Plex Sans", sans-serif'; c.fillText(opt.name, 24, 34);
+  c.font = '12px "IBM Plex Sans", sans-serif'; c.fillStyle = '#3b4a40';
+  c.fillText(`Fairfield Road, Market Harborough · ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`, 24, 52);
+  c.fillText('Optioneering sketch on aerial imagery. Approximate (±1–2 m). Not a submission drawing.', 24, 68);
+  lines.forEach(([st, t], i) => { const y = 90 + i * 17; c.fillStyle = { ok: '#1d7a45', warn: '#b06a00', fail: '#c3261f' }[st]; c.beginPath(); c.arc(29, y - 4, 4.5, 0, 2 * Math.PI); c.fill(); c.fillStyle = '#16231a'; c.fillText(t, 40, y); });
+  // scale bar
+  const mpp = map.distance(map.containerPointToLatLng([W / 2 - 50, H / 2]), map.containerPointToLatLng([W / 2 + 50, H / 2])) / 100;
+  const nice = [5, 10, 20, 25, 50, 100, 200, 250, 500].find(v => v / mpp >= 110) || 500, px = nice / mpp;
+  const sx = 20, sy = H - 30;
+  c.fillStyle = 'rgba(255,255,255,.93)'; c.fillRect(sx - 8, sy - 26, px + 46, 40);
+  for (let i = 0; i < 4; i++) { c.fillStyle = i % 2 ? '#fff' : '#16231a'; c.fillRect(sx + i * px / 4, sy - 4, px / 4, 6); }
+  c.strokeStyle = '#16231a'; c.lineWidth = 1; c.setLineDash([]); c.strokeRect(sx, sy - 4, px, 6);
+  c.fillStyle = '#16231a'; c.font = '11px "IBM Plex Mono", monospace'; c.textAlign = 'center';
+  c.fillText('0', sx, sy - 9); c.fillText(`${nice} m`, sx + px, sy - 9);
+  // north arrow
+  const nx = W - 34, ny = 30;
+  c.fillStyle = 'rgba(255,255,255,.93)'; c.beginPath(); c.arc(nx, ny + 4, 20, 0, 2 * Math.PI); c.fill();
+  c.fillStyle = '#16231a'; c.beginPath(); c.moveTo(nx, ny - 10); c.lineTo(nx + 7, ny + 10); c.lineTo(nx, ny + 5); c.lineTo(nx - 7, ny + 10); c.closePath(); c.fill();
+  c.font = '600 10px "IBM Plex Sans", sans-serif'; c.fillText('N', nx, ny + 21);
+  // attribution
+  const attr = currentBase.options.attribution;
+  c.font = '10px "IBM Plex Sans", sans-serif'; c.textAlign = 'right'; const aw = c.measureText(attr).width;
+  c.fillStyle = 'rgba(255,255,255,.85)'; c.fillRect(W - aw - 18, H - 18, aw + 12, 16); c.fillStyle = '#222'; c.fillText(attr, W - 12, H - 6);
+  try {
+    cv.toBlob(b => { if (b) download(b, `${slug(opt.name) || 'option'}-${new Date().toISOString().slice(0, 10)}.png`); else toast('Export failed.'); }, 'image/png');
+  } catch (e) { toast('The imagery server blocked the export. Try another imagery source, or take a screenshot.'); }
+}
+
+/* ================= architect's plan overlay ================= */
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const PT_M = 0.0254 / 72;                     // paper metres per PDF point
+let planSrc = null, planEdit = false, alignPts = [], traceHit = null;
+map.createPane('plan').style.zIndex = 250;     // above imagery, below shapes
+const planImg = new Image(); planImg.className = 'plan-img leaflet-zoom-hide'; planImg.alt = ''; planImg.draggable = false; planImg.hidden = true;
+map.getPane('plan').appendChild(planImg);
+const planMpp = o => o.den * PT_M / o.rs;    // ground metres per image pixel
+function planToWorld(o, u, v) { const m = planMpp(o), q = rot([(u - o.w / 2) * m, (o.h / 2 - v) * m], o.rot); return [o.x + q[0], o.y + q[1]]; }
+function worldToPlan(o, p) { const m = planMpp(o), l = rot([p[0] - o.x, p[1] - o.y], -o.rot); return [l[0] / m + o.w / 2, o.h / 2 - l[1] / m]; }
+function renderPlan() {
+  const o = state && state.plan;
+  if (!o || !o.visible || !planSrc || !state.origin || !map._loaded) { planImg.hidden = true; return; }
+  if (planImg.dataset.id !== o.id) { planImg.src = planSrc; planImg.dataset.id = o.id; }
+  const c = map.latLngToLayerPoint(toLL([o.x, o.y])), e = map.latLngToLayerPoint(toLL([o.x + 100, o.y]));
+  const ppm = (e.x - c.x) / 100, m = planMpp(o);
+  Object.assign(planImg.style, { width: o.w * m * ppm + 'px', height: o.h * m * ppm + 'px', left: c.x + 'px', top: c.y + 'px',
+    transform: `translate(-50%,-50%) rotate(${o.rot}deg)`, opacity: o.opacity });
+  map.getPane('plan').style.mixBlendMode = o.blend ? 'multiply' : 'normal';
+  planImg.classList.toggle('editable', planEdit && !o.locked && mode === 'select');
+  planImg.hidden = false;
+}
+map.on('zoomend viewreset', renderPlan);
+
+// --- storage for the (large) plan image ---
+function idb() { return new Promise((res, rej) => { const r = indexedDB.open('fairfield-optioneering', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function idbSet(k, v) { try { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); } catch (e) { console.warn(e); } }
+async function idbGet(k) { try { const db = await idb(); return await new Promise((res, rej) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); } catch (e) { return null; } }
+
+// --- reading the PDF ---
+function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load the PDF reader. Check your internet connection.')); document.head.appendChild(s); }); }
+async function ensurePdfjs() {
+  if (!window.pdfjsLib) await loadScript(PDFJS);
+  const G = pdfjsLib.GlobalWorkerOptions;
+  if (!G.workerPort && !G.workerSrc) {
+    try { G.workerPort = new Worker(URL.createObjectURL(new Blob([`importScripts('${PDFJS_WORKER}')`], { type: 'text/javascript' }))); }
+    catch (e) { G.workerSrc = PDFJS_WORKER; }
+  }
+}
+const bbPts = pts => { let a = [Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y] of pts) { a[0] = Math.min(a[0], x); a[1] = Math.min(a[1], y); a[2] = Math.max(a[2], x); a[3] = Math.max(a[3], y); } return a; };
+// Walk the drawing's operator list and return every painted path in sheet points (y down).
+async function extractPaths(page, vp) {
+  const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
+  const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  const col = a => typeof a[0] === 'string' ? [1, 3, 5].map(i => parseInt(a[0].slice(i, i + 2), 16)) : [a[0], a[1], a[2]];
+  let ctm = vp.transform.slice(), stack = [], stroke = [0, 0, 0], fill = [0, 0, 0], lw = 1, cur = null;
+  const ap = (x, y) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]];
+  const paints = [O.stroke, O.closeStroke, O.fill, O.eoFill, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke];
+  const paths = [];
+  for (let i = 0; i < ol.fnArray.length; i++) {
+    const f = ol.fnArray[i], a = ol.argsArray[i];
+    if (f === O.save || f === O.paintFormXObjectBegin) { stack.push({ ctm, stroke, fill, lw }); if (f === O.paintFormXObjectBegin && a[0]) ctm = mul(ctm, a[0]); }
+    else if (f === O.restore || f === O.paintFormXObjectEnd) { const s = stack.pop(); if (s) ({ ctm, stroke, fill, lw } = s); }
+    else if (f === O.transform) ctm = mul(ctm, a);
+    else if (f === O.setStrokeRGBColor) stroke = col(a);
+    else if (f === O.setFillRGBColor) fill = col(a);
+    else if (f === O.setLineWidth) lw = a[0];
+    else if (f === O.constructPath) {
+      const ops = a[0], c = a[1]; let k = 0, sub = [], subs = [], p = [0, 0];
+      for (const op of ops) {
+        if (op === O.moveTo) { if (sub.length > 1) subs.push({ pts: sub, closed: false }); p = [c[k++], c[k++]]; sub = [ap(...p)]; }
+        else if (op === O.lineTo) { p = [c[k++], c[k++]]; sub.push(ap(...p)); }
+        else if (op === O.curveTo || op === O.curveTo2 || op === O.curveTo3) {
+          let x1, y1, x2, y2, x3, y3;
+          if (op === O.curveTo) [x1, y1, x2, y2, x3, y3] = c.slice(k, k += 6);
+          else if (op === O.curveTo2) { [x2, y2, x3, y3] = c.slice(k, k += 4); [x1, y1] = p; }
+          else { [x1, y1, x3, y3] = c.slice(k, k += 4); [x2, y2] = [x3, y3]; }
+          const [x0, y0] = p;
+          for (let t = 1; t <= 8; t++) { const u = t / 8, v = 1 - u; sub.push(ap(v * v * v * x0 + 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u * x3, v * v * v * y0 + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u * y3)); }
+          p = [x3, y3];
+        }
+        else if (op === O.closePath) { if (sub.length > 1) subs.push({ pts: sub, closed: true }); sub = sub.length ? [sub[0]] : []; }
+        else if (op === O.rectangle) { const [x, y, w, h] = c.slice(k, k += 4); if (sub.length > 1) subs.push({ pts: sub, closed: false }); subs.push({ pts: [ap(x, y), ap(x + w, y), ap(x + w, y + h), ap(x, y + h)], closed: true }); sub = []; }
+      }
+      if (sub.length > 1) subs.push({ pts: sub, closed: false });
+      cur = subs;
+    }
+    else if (paints.includes(f)) {
+      const isFill = f !== O.stroke && f !== O.closeStroke;
+      if (cur) paths.push({ subs: cur, fill: isFill ? fill : null, stroke: (f === O.fill || f === O.eoFill) ? null : stroke, lw });
+      cur = null;
+    } else if (f === O.endPath) cur = null;
+  }
+  return paths;
+}
+// Join the thickest red line segments into the site's red-line polygon.
+function chainRed(paths, pageArea) {
+  const reds = paths.filter(p => p.stroke && p.stroke[0] > 180 && p.stroke[1] < 90 && p.stroke[2] < 90);
+  if (!reds.length) return null;
+  const maxLw = Math.max(...reds.map(p => p.lw));
+  const segs = reds.filter(p => p.lw >= maxLw * 0.5).flatMap(p => p.subs.map(s => s.pts));
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), len = s => s.reduce((t, p, i) => i ? t + d(p, s[i - 1]) : 0, 0);
+  const pool = segs.slice().sort((a, b) => len(b) - len(a));
+  const chain = pool.shift().slice();
+  for (;;) {
+    const e = chain[chain.length - 1]; let best = -1, rev = false, bd = Infinity;
+    pool.forEach((s, i) => { const a = d(e, s[0]), b = d(e, s[s.length - 1]); if (a < bd) { bd = a; best = i; rev = false; } if (b < bd) { bd = b; best = i; rev = true; } });
+    if (best < 0 || bd > 25) break;
+    const s = pool.splice(best, 1)[0].slice(); if (rev) s.reverse(); chain.push(...(bd < 0.5 ? s.slice(1) : s));
+  }
+  if (chain.length < 3 || d(chain[0], chain[chain.length - 1]) > 30 || ringArea(chain) < pageArea * 0.01) return null;
+  return chain;
+}
+// White, sheet-aligned rectangles are the backgrounds behind text labels, not site elements.
+function isTextBox(p, s, b) {
+  if (!p.fill || p.fill.some(v => v < 250) || s.pts.length > 5) return false;
+  return s.pts.every(([x, y]) => (Math.abs(x - b[0]) < 0.2 || Math.abs(x - b[2]) < 0.2) && (Math.abs(y - b[1]) < 0.2 || Math.abs(y - b[3]) < 0.2));
+}
+async function processPdf(file, den) {
+  await ensurePdfjs();
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const page = await doc.getPage(1), vp1 = page.getViewport({ scale: 1 });
+  const paths = await extractPaths(page, vp1);
+  const red = chainRed(paths, vp1.width * vp1.height);
+  let [x0, y0, x1, y1] = red ? bbPts(red) : [0, 0, vp1.width, vp1.height];
+  x0 = Math.max(0, x0 - 6); y0 = Math.max(0, y0 - 6); x1 = Math.min(vp1.width, x1 + 6); y1 = Math.min(vp1.height, y1 + 6);
+  const rs = Math.min(3, 4200 / Math.max(x1 - x0, y1 - y0));
+  const w = Math.round((x1 - x0) * rs), h = Math.round((y1 - y0) * rs);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const ctx = cv.getContext('2d');
+  await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: rs, offsetX: -x0 * rs, offsetY: -y0 * rs }) }).promise;
+  const P = ([x, y]) => [(x - x0) * rs, (y - y0) * rs];
+  if (red) {
+    const mk = document.createElement('canvas'); mk.width = w; mk.height = h; const m = mk.getContext('2d');
+    m.beginPath(); red.forEach((p, i) => { const [a, b] = P(p); i ? m.lineTo(a, b) : m.moveTo(a, b); }); m.closePath();
+    m.fill(); m.lineWidth = 2.5 * rs; m.lineJoin = 'round'; m.stroke();
+    ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(mk, 0, 0); ctx.globalCompositeOperation = 'source-over';
+  }
+  let src = cv.toDataURL('image/webp', 0.86); if (!src.startsWith('data:image/webp')) src = cv.toDataURL('image/png');
+  const m2 = (den * PT_M) ** 2, polys = [];
+  for (const p of paths) for (const s of p.subs) {
+    if (s.pts.length < 3 || !(p.fill || s.closed)) continue;
+    const ar = ringArea(s.pts) * m2; if (ar < 2) continue;
+    const b = bbPts(s.pts); if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
+    if (isTextBox(p, s, b)) continue;
+    const c = p.fill || p.stroke || [0, 0, 0];
+    polys.push({ c: '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join(''), pts: s.pts.map(q => P(q).map(v => +v.toFixed(1))) });
+    if (polys.length > 4000) break;
+  }
+  return { src, plan: { id: uid(), name: file.name, w, h, rs, den, x: 0, y: 0, rot: 0, opacity: 0.85, blend: true, visible: true, locked: false,
+    red: red ? red.map(q => P(q).map(v => +v.toFixed(1))) : null, polys } };
+}
+
+// --- turning an outline into an editable shape ---
+function shapeFromOutline(pts) {
+  let q = [];
+  for (const p of pts) if (!q.length || Math.hypot(p[0] - q[q.length - 1][0], p[1] - q[q.length - 1][1]) > 0.05) q.push(p);
+  if (q.length > 3 && Math.hypot(q[0][0] - q[q.length - 1][0], q[0][1] - q[q.length - 1][1]) < 0.05) q.pop();
+  const coll = (a, b, c) => Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / (Math.hypot(c[0] - a[0], c[1] - a[1]) || 1) < 0.05;
+  for (let again = true; again && q.length > 3;) { again = false; for (let i = 0; i < q.length; i++) if (coll(q[(i - 1 + q.length) % q.length], q[i], q[(i + 1) % q.length])) { q.splice(i, 1); again = true; break; } }
+  const cx = q.reduce((t, p) => t + p[0], 0) / q.length, cy = q.reduce((t, p) => t + p[1], 0) / q.length;
+  if (q.length === 4) {
+    const cosAt = i => { const a = q[(i + 3) % 4], b = q[i], c = q[(i + 1) % 4], u = [a[0] - b[0], a[1] - b[1]], v = [c[0] - b[0], c[1] - b[1]]; return Math.abs((u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v))); };
+    if ([0, 1, 2, 3].every(i => cosAt(i) < 0.05)) {
+      const e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1]], e2 = [q[2][0] - q[1][0], q[2][1] - q[1][1]];
+      let r = norm(bearing([0, 0], e1) - 90); if (r >= 180) r -= 180;
+      return { kind: 'rect', x: cx, y: cy, rot: r, w: Math.hypot(...e1), h: Math.hypot(...e2) };
+    }
+  }
+  if (q.length >= 12) {
+    const rs = q.map(p => Math.hypot(p[0] - cx, p[1] - cy)), mean = rs.reduce((a, b) => a + b, 0) / rs.length;
+    if ((Math.max(...rs) - Math.min(...rs)) / mean < 0.05) return { kind: 'circle', x: cx, y: cy, rot: 0, r: mean };
+  }
+  const bb = bboxMP([[q]]);
+  return { kind: 'poly', x: bb.cx, y: bb.cy, rot: 0, pts: q.map(p => [p[0] - bb.cx, p[1] - bb.cy]) };
+}
+const polyCache = new WeakMap();
+const KIND_NAME = { rect: 'Traced rectangle', circle: 'Traced circle', poly: 'Traced outline' };
+function traceAt(latlng) {
+  const o = state.plan; if (!o || !planSrc) return null;
+  const [u, v] = worldToPlan(o, toXY(latlng));
+  let best = null, bestA = Infinity;
+  for (const p of o.polys) {
+    let c = polyCache.get(p); if (!c) { c = { b: bbPts(p.pts), a: ringArea(p.pts) }; polyCache.set(p, c); }
+    const b = c.b; if (u < b[0] || u > b[2] || v < b[1] || v > b[3] || c.a >= bestA) continue;
+    if (inRing([u, v], p.pts)) { best = p; bestA = c.a; }
+  }
+  return best;
+}
+function addTraced(poly) {
+  const o = state.plan, sh = shapeFromOutline(poly.pts.map(([u, v]) => planToWorld(o, u, v)));
+  let s;
+  act(() => { s = addShape(Object.assign(newShape(sh.kind, KIND_NAME[sh.kind], nextColor(), {}), sh)); });
+  const dims = sh.kind === 'rect' ? `${f2(sh.w)} × ${f2(sh.h)} m` : sh.kind === 'circle' ? `r ${f2(sh.r)} m` : `${Math.round(areaMP(localGeom(s)))} m²`;
+  toast(`Traced ${dims}. Rename it and set what it is under Selection. Click more elements, or press V to stop.`);
+}
+function applyAlign() {
+  const o = state.plan, [pa, ta, pb, tb] = alignPts, m = planMpp(o);
+  const loc = ([u, v]) => [(u - o.w / 2) * m, (o.h / 2 - v) * m];
+  const la = loc(pa), lb = loc(pb), va = [lb[0] - la[0], lb[1] - la[1]], vb = [tb[0] - ta[0], tb[1] - ta[1]];
+  const dA = Math.hypot(...va), dB = Math.hypot(...vb);
+  if (dA < 2 || dB < 2) { toast('Those points are too close together. Pick two points well apart and try again.'); return; }
+  const keepScale = $('#alignKeep') ? $('#alignKeep').checked : true;
+  const k = keepScale ? 1 : dB / dA, r = norm(bearing([0, 0], vb) - bearing([0, 0], va));
+  const mid = rot([(la[0] + lb[0]) / 2 * k, (la[1] + lb[1]) / 2 * k], r), tm = [(ta[0] + tb[0]) / 2, (ta[1] + tb[1]) / 2];
+  const implied = o.den * dB / dA, pct = (dB / dA - 1) * 100;
+  act(() => { o.rot = r; o.x = tm[0] - mid[0]; o.y = tm[1] - mid[1]; o.den *= k; });
+  toast(`Plan aligned, rotated ${r.toFixed(1)}°. Your two points imply 1:${implied.toFixed(0)}, ${Math.abs(pct).toFixed(1)}% ${pct >= 0 ? 'larger' : 'smaller'} than the drawing scale.`);
+}
+function renderPlanPanel() {
+  const o = state.plan;
+  $('#planEmpty').hidden = !!o; $('#planCtl').hidden = !o;
+  document.querySelector('[data-mode=trace]').disabled = !(o && planSrc && o.polys.length);
+  if (!o) return;
+  $('#planName').textContent = `${o.name}${planSrc ? '' : ' (image missing: load the PDF again)'}`;
+  const set = (id, v) => { const el = $(id); if (el !== document.activeElement) el.type === 'checkbox' ? el.checked = v : el.value = v; };
+  set('#planOpacity', o.opacity); set('#planVis', o.visible); set('#planBlend', o.blend); set('#planLock', o.locked);
+  set('#planX', +o.x.toFixed(2)); set('#planY', +o.y.toFixed(2)); set('#planRot', +o.rot.toFixed(2)); set('#planDen', +o.den.toFixed(1));
+  $('#planMove').setAttribute('aria-pressed', String(planEdit)); $('#planMove').disabled = o.locked;
+  $('#planAlign').setAttribute('aria-pressed', String(mode === 'align')); $('#planAlign').disabled = o.locked;
+  $('#planRed').disabled = !o.red;
+}
+async function onPlanFile(f) {
+  const den = +$('#planDen0').value || (state.plan && state.plan.den) || 500;
+  toast('Reading the PDF…');
+  try {
+    const r = await processPdf(f, den);
+    ensureOrigin();
+    const c = toXY(map.getCenter()); r.plan.x = c[0]; r.plan.y = c[1];
+    if (state.plan) Object.assign(r.plan, { x: state.plan.x, y: state.plan.y, rot: state.plan.rot, opacity: state.plan.opacity, blend: state.plan.blend });
+    await idbSet('plan:' + r.plan.id, r.src);
+    planSrc = r.src;
+    act(() => { state.plan = r.plan; });
+    planEdit = true; refresh();
+    const m = planMpp(r.plan), corners = [[0, 0], [r.plan.w, r.plan.h]].map(([u, v]) => toLL(planToWorld(r.plan, u, v)));
+    map.fitBounds(corners, { padding: [30, 30] });
+    toast(r.plan.red ? `Loaded ${f.name} at 1:${den}, cropped to the red line. Now line it up: drag it, or use Align by 2 points.` : `Loaded ${f.name}. No red line was found, so the whole sheet is shown.`);
+  } catch (err) { console.error(err); toast('Couldn’t read that PDF. ' + (err.message || '')); }
+}
+
+/* ================= find a place ================= */
+function parseLatLng(q) { const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/); return m ? [+m[1], +m[2]] : null; }
+async function geocode(q) {
+  const ll = parseLatLng(q); if (ll) return [{ display_name: `${ll[0]}, ${ll[1]}`, lat: ll[0], lon: ll[1] }];
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=gb&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'en-GB' } });
+  if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
+}
+function goTo(lat, lng) {
+  const empty = state.options.every(o => !o.shapes.length);
+  if (empty || !state.origin) state.origin = { lat, lng };
+  map.setView([lat, lng], 18);
+}
+$('#findForm').addEventListener('submit', async e => {
+  e.preventDefault(); const q = $('#findQ').value.trim(); if (!q) return;
+  const ul = $('#findRes'); ul.innerHTML = '<li class="muted">Searching…</li>';
+  try {
+    const res = await geocode(q);
+    if (!res.length) { ul.innerHTML = '<li class="muted">No match. Try a postcode, or paste coordinates as lat, lng.</li>'; return; }
+    if (res.length === 1) { goTo(+res[0].lat, +res[0].lon); ul.innerHTML = ''; return; }
+    ul.innerHTML = res.map((r, i) => `<li><button type="button" data-i="${i}">${esc(r.display_name)}</button></li>`).join('');
+    ul.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; const r = res[+b.dataset.i]; goTo(+r.lat, +r.lon); ul.innerHTML = ''; };
+  } catch (err) { ul.innerHTML = '<li class="muted">Search is unavailable (are you offline?). Paste coordinates as lat, lng instead.</li>'; }
+});
+
+/* ================= wiring ================= */
+document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
+  ensureOrigin();
+  act(() => addShape(PRESETS[b.dataset.add]()));
+  setMode('select'); toast('Added at the map centre. Drag it into position.');
+}));
+document.querySelector('.acts').addEventListener('click', e => {
+  const a = e.target.closest('[data-act]')?.dataset.act; if (!a) return;
+  ({ dup: () => duplicate(), merge, unmerge, del: deleteSel, rotL: () => rotateSel(-15), rotR: () => rotateSel(15), lock: toggleLock, fit: () => zoomTo(selected()) })[a]();
+});
+$('#undoBtn').addEventListener('click', undo); $('#redoBtn').addEventListener('click', redo);
+$('#props').addEventListener('change', e => {
+  const el = e.target, k = el.dataset.k, s = single(); if (!k || !s) return;
+  let v;
+  if (el.type === 'checkbox') v = el.dataset.on ? (el.checked ? el.dataset.on : null) : el.checked;
+  else if (el.dataset.num !== undefined) { v = parseFloat(el.value); if (!isFinite(v)) { renderProps(); return; } }
+  else v = el.type === 'text' ? (el.value.trim() || s.name) : el.value;
+  pushUndo(); setPath(s, k, v);
+  if (k === 'role' && v === 'boundary' && !s.offset) s.offset = MARGIN;
+  sanitize(s); refresh();
+});
+$('#props').addEventListener('click', e => { if (e.target.closest('#p-resetLabels')) { const s = single(); if (s && s.labOff) act(() => { delete s.labOff; }); return; } });
+$('#props').addEventListener('click', e => { const b = e.target.closest('[data-set]'); const s = single(); if (!b || !s) return; act(() => { setPath(s, b.dataset.set, +b.dataset.val); sanitize(s); }); });
+$('#layers').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'), li = e.target.closest('li[data-id]'); if (!b || !li) return;
+  const s = byId(li.dataset.id); if (!s) return;
+  if (b.dataset.act === 'pick') { if (e.shiftKey) { sel.has(s.id) ? sel.delete(s.id) : sel.add(s.id); } else { sel.clear(); sel.add(s.id); } refresh(); }
+  if (b.dataset.act === 'hide') act(() => { s.hidden = !s.hidden; if (s.hidden) sel.delete(s.id); });
+  if (b.dataset.act === 'lock') act(() => { s.locked = !s.locked; });
+});
+$('#layers').addEventListener('dblclick', e => { const li = e.target.closest('li[data-id]'); if (li) zoomTo([byId(li.dataset.id)]); });
+$('#opts').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'), li = e.target.closest('li[data-i]'); if (!b || !li) return;
+  const i = +li.dataset.i;
+  if (b.dataset.act === 'go') { state.current = i; sel.clear(); refresh(); }
+  if (b.dataset.act === 'ren') { renamingOpt = i; renderOpts(); }
+  if (b.dataset.act === 'renOk') commitRename();
+  if (b.dataset.act === 'del') {
+    if (b.dataset.armed) { act(() => { state.options.splice(i, 1); state.current = Math.min(state.current, state.options.length - 1); sel.clear(); }); toast('Option deleted. Ctrl+Z to undo.'); }
+    else { b.dataset.armed = '1'; b.textContent = 'Confirm'; setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = 'Delete'; } }, 3000); }
+  }
+});
+function commitRename() { const inp = $('#optRename'); if (!inp) return; const i = renamingOpt, v = inp.value.trim(); renamingOpt = -1; if (v && v !== state.options[i].name) act(() => state.options[i].name = v); else renderOpts(); }
+$('#opts').addEventListener('keydown', e => { if (e.target.id === 'optRename') { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') { renamingOpt = -1; renderOpts(); } } });
+$('#opts').addEventListener('focusout', e => { if (e.target.id === 'optRename' && !e.relatedTarget?.closest?.('[data-act=renOk]')) commitRename(); });
+const nextName = () => { for (let i = 0; i < 26; i++) { const n = 'Option ' + String.fromCharCode(65 + i); if (!state.options.some(o => o.name === n)) return n; } return 'Option ' + (state.options.length + 1); };
+$('#optDup').addEventListener('click', () => { act(() => { const o = clone(state.options[state.current]); o.id = uid(); o.name = nextName(); o.shapes.forEach(s => s.id = uid()); state.options.push(o); state.current = state.options.length - 1; sel.clear(); }); toast(`Created ${state.options[state.current].name} as a copy. Changes here won't affect the original.`); });
+$('#optNew').addEventListener('click', () => act(() => { state.options.push({ id: uid(), name: nextName(), shapes: [] }); state.current = state.options.length - 1; sel.clear(); }));
+$('#saveBtn').addEventListener('click', saveProject);
+$('#openBtn').addEventListener('click', () => $('#openFile').click());
+$('#openFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) openProject(f); e.target.value = ''; });
+$('#pngBtn').addEventListener('click', exportPNG);
+$('#basemap').addEventListener('change', e => { setBasemap(e.target.value); saveLocal(); });
+$('#labelsChk').addEventListener('change', e => { showLabels = e.target.checked; renderMap(); });
+map.on('moveend', saveLocal);
+$('#planLoad').addEventListener('click', () => $('#planFile').click());
+$('#planReload').addEventListener('click', () => $('#planFile').click());
+$('#planFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) onPlanFile(f); });
+$('#planOpacity').addEventListener('input', e => { if (!state.plan) return; state.plan.opacity = +e.target.value; renderPlan(); });
+$('#planOpacity').addEventListener('change', saveLocal);
+$('#planVis').addEventListener('change', e => act(() => { state.plan.visible = e.target.checked; }));
+$('#planBlend').addEventListener('change', e => act(() => { state.plan.blend = e.target.checked; }));
+$('#planLock').addEventListener('change', e => { act(() => { state.plan.locked = e.target.checked; }); if (e.target.checked) { planEdit = false; if (mode === 'align') setMode('select'); refresh(); } });
+$('#planMove').addEventListener('click', () => { planEdit = !planEdit; if (planEdit) { state.plan.visible = true; if (mode !== 'select') setMode('select'); toast('Drag the plan to move it. Drag the orange handle to rotate it.'); } refresh(); });
+$('#planAlign').addEventListener('click', () => { if (mode === 'align') { setMode('select'); return; } planEdit = false; setMode('align'); toast(ALIGN_STEPS[0]); });
+$('#planCtl').addEventListener('change', e => {
+  const k = e.target.dataset.pk; if (!k || !state.plan) return;
+  const v = parseFloat(e.target.value); if (!isFinite(v) || (k === 'den' && v <= 0)) { renderPlanPanel(); return; }
+  act(() => { state.plan[k] = k === 'rot' ? norm(v) : v; });
+});
+$('#planRed').addEventListener('click', () => {
+  const o = state.plan; if (!o || !o.red) return;
+  const sh = shapeFromOutline(o.red.map(([u, v]) => planToWorld(o, u, v)));
+  act(() => addShape(Object.assign(newShape(sh.kind, 'Site boundary (red line)', '#ff4d4d', {}), sh)));
+  toast(`Added the red line as a shape (${Math.round(areaMP(localGeom(single())))} m²).`);
+});
+$('#planRemove').addEventListener('click', e => {
+  const b = e.currentTarget;
+  if (b.dataset.armed) { delete b.dataset.armed; b.textContent = 'Remove'; planEdit = false; if (mode === 'trace' || mode === 'align') setMode('select'); act(() => { state.plan = null; }); toast('Plan removed. Ctrl+Z to undo.'); return; }
+  b.dataset.armed = '1'; b.textContent = 'Confirm'; setTimeout(() => { if (b.dataset.armed) { delete b.dataset.armed; b.textContent = 'Remove'; } }, 3000);
+});
+L.DomEvent.on(planImg, 'mousedown', e => {
+  if (!planEdit || mode !== 'select' || !state.plan || state.plan.locked || e.button !== 0) return;
+  L.DomEvent.stop(e);
+  drag = { type: 'plan', start: toXY(map.mouseEventToLatLng(e)), ox: state.plan.x, oy: state.plan.y, pre: serialize(), moved: false };
+  map.dragging.disable();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Shift') shiftDown = true;
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  const k = e.key, lk = k.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl) {
+    const fn = { z: () => e.shiftKey ? redo() : undo(), y: redo, d: () => duplicate(), c: copySel, v: paste, g: () => e.shiftKey ? unmerge() : merge(),
+      a: () => { shapes().filter(s => !s.hidden).forEach(s => sel.add(s.id)); refresh(); } }[lk];
+    if (fn) { e.preventDefault(); fn(); }
+    return;
+  }
+  if (k === 'Escape' && (mode === 'align' || mode === 'trace')) { setMode('select'); return; }
+  if (k === 'Escape') { if (draft) { draft = null; renderPreview(); } else if (measure) { measure = null; renderPreview(); updateStatus(); } else if (sel.size) { sel.clear(); refresh(); } if (mode !== 'select' && mode !== 'measure') setMode('select'); return; }
+  if (k === 'Enter' && mode === 'poly') { finishPoly(); return; }
+  if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); if (mode === 'poly' && draft?.pts?.length) { draft.pts.pop(); renderPreview(); } else deleteSel(); return; }
+  const step = e.shiftKey ? 2 : 0.25;
+  const arrows = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+  if (arrows[k] && sel.size) { e.preventDefault(); nudge(...arrows[k]); return; }
+  if (k === '[' || k === '{') { rotateSel(k === '{' || e.shiftKey ? -15 : -1); return; }
+  if (k === ']' || k === '}') { rotateSel(k === '}' || e.shiftKey ? 15 : 1); return; }
+  const tools = { v: 'select', r: 'rect', c: 'circle', p: 'poly', m: 'measure', t: 'trace' };
+  if (tools[lk] && !e.altKey) setMode(tools[lk]);
+});
+document.addEventListener('keyup', e => { if (e.key === 'Shift') shiftDown = false; });
+window.addEventListener('blur', () => { shiftDown = false; });
+
+/* ================= start ================= */
+async function firstRun() {
+  toast('Finding Fairfield Road, Market Harborough…');
+  try {
+    const res = await geocode('Fairfield Road, Market Harborough');
+    if (!res.length) throw new Error('none');
+    const lat = +res[0].lat, lng = +res[0].lon;
+    state.origin = { lat, lng }; map.setView([lat, lng], 18);
+    const sq = PRESETS.square(); sq.name = 'Cricket square (8 strips, confirm)';
+    const pb = PRESETS.padel(); pb.x += 80; pb.name = 'Padel building (proposed)';
+    shapes().push(sq, pb);
+    refresh();
+    toast('Starter layout placed on Fairfield Road. Drag the square and building onto the ground.');
+  } catch (e) {
+    toast('Couldn’t look up the address. Search for it, or paste coordinates as lat, lng.');
+    refresh();
+  }
+}
+(function init() {
+  if (!PC) { document.body.innerHTML = '<p style="padding:20px">The geometry library didn’t load. Check your internet connection and reload.</p>'; return; }
+  const saved = loadLocal();
+  state = saved || { origin: null, options: [{ id: uid(), name: 'Option A', shapes: [] }], current: 0, basemap: 'esri' };
+  if (state.current >= state.options.length) state.current = 0;
+  state.options.forEach(o => o.shapes.forEach(sanitize));
+  if (saved && saved.origin) map.setView(saved.view?.c || [saved.origin.lat, saved.origin.lng], saved.view?.z || 18);
+  else map.setView([54.2, -2.5], 6);
+  setBasemap(state.basemap);
+  setMode('select');
+  if (saved && saved.origin) refresh(); else firstRun();
+  if (state.plan) idbGet('plan:' + state.plan.id).then(s => { if (s) planSrc = s; refresh(); });
+})();
+</script>
+</body>
+</html>

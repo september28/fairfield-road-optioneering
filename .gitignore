@@ -1,0 +1,6 @@
+# Architect's drawings and projects built from them stay private (brp drawings are copyright).
+*.pdf
+*.geojson
+
+# Local tooling
+.claude/

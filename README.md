@@ -1,0 +1,30 @@
+# Fairfield Road Site Optioneering
+
+A single-page tool for testing layouts at Market Harborough Squash, Cricket and Padel Club, Fairfield Road. It puts true-to-scale shapes on aerial imagery so you can move, rotate, copy and merge them, and it checks cricket boundary clearances as you go.
+
+It's for optioneering and discussion. It doesn't replace the planning submission drawings.
+
+## What it does
+
+- **Draw to scale:** rectangles, circles and polygons in metres. You can drag, rotate, resize, copy, merge and unmerge them.
+- **Preset shapes:**
+  - the proposed padel building (31.58 × 26.09 m)
+  - a cricket square made of 3.05 m strips with middle stumps
+  - 45 yd and 50 yd circles
+- **Boundary checks:** each square draws its minimum boundary from the nearer middle stump of every strip (50 yd by default, adjustable), plus a 3 yd safety margin. Anything marked as a hard object is checked against both. A table shows the largest boundary each strip allows.
+- **Architect's plan overlay:** load a PDF site plan at its drawing scale. It's cropped to the red line, and you can align it with two reference points. Click elements on the plan to trace them into editable shapes.
+- **Options:** keep several layouts side by side. Save everything as a `.geojson` project file, which also opens in GIS software, and export a PNG of any option.
+
+## Using it
+
+Open the published page, or `index.html` locally, in Chrome or Edge. Your work saves automatically in that browser. Use **Save project** to keep a file you can share or reopen anywhere.
+
+PDFs and project files you open are read inside your own browser. Nothing is uploaded.
+
+## Accuracy and data
+
+- **Imagery:** Esri World Imagery, with attribution shown on the map. Imagery-based measurements are approximate (about ±1–2 m) and may be several years old. Check anything close to a threshold on site.
+- **Address search:** OpenStreetMap Nominatim.
+- **Boundary rules:** the boundary thresholds are assumptions pending the Leicestershire & Rutland League's current ground criteria.
+
+No architect's drawings are included in this repository.
