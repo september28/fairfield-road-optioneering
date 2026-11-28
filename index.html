@@ -47,6 +47,8 @@ input[type=color]{width:100%;height:30px;border:1px solid var(--line);border-rad
 .row{display:flex;gap:6px;flex-wrap:wrap}
 .row>button{flex:1 1 auto;text-align:center}
 [hidden]{display:none!important}
+body.viewer .edit-only,body.viewer #layers .mini,body.viewer #opts .mini{display:none!important}
+.banner{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border-left:4px solid var(--accent)}
 .tools{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .plan-img{position:absolute;left:0;top:0;max-width:none!important;max-height:none!important;transform-origin:50% 50%;pointer-events:none;user-select:none;-webkit-user-drag:none}
 .plan-img.editable{pointer-events:auto;cursor:move}
@@ -133,7 +135,16 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
     <h1>Site Optioneering</h1>
   </header>
 
-  <section>
+  <section id="viewerBanner" class="banner" hidden>
+    <h2>Shared layout</h2>
+    <p id="viewerText" class="hint"></p>
+    <div class="row">
+      <button id="viewerCopy" class="primary">Edit a copy</button>
+      <button id="viewerExit">Close shared layout</button>
+    </div>
+  </section>
+
+  <section class="edit-only">
     <h2>Find the site</h2>
     <form id="findForm">
       <input id="findQ" type="text" value="Fairfield Road, Market Harborough" aria-label="Place name or lat, lng">
@@ -142,7 +153,7 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
     <ul id="findRes"></ul>
   </section>
 
-  <section>
+  <section class="edit-only">
     <h2>Draw <span class="row" style="gap:4px"><button id="undoBtn" class="mini" title="Undo (Ctrl+Z)">Undo</button><button id="redoBtn" class="mini" title="Redo (Ctrl+Y)">Redo</button></span></h2>
     <div class="tools" role="toolbar" aria-label="Drawing tools">
       <button data-mode="select" aria-pressed="true">Select<kbd>V</kbd></button>
@@ -155,7 +166,7 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
     <p id="hint" class="hint"></p>
   </section>
 
-  <section>
+  <section class="edit-only">
     <h2>Add to scale</h2>
     <div class="adds">
       <button data-add="padel">Padel building<small>31.58 × 26.09 m</small></button>
@@ -165,7 +176,7 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
     </div>
   </section>
 
-  <section>
+  <section class="edit-only">
     <h2>Architect's plan</h2>
     <div id="planEmpty" style="display:flex;flex-direction:column;gap:8px">
       <p class="hint">Overlay a PDF site plan on the imagery. Everything inside the red line is kept, and its outlines can be traced into shapes.</p>
@@ -194,7 +205,7 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
     <input id="planFile" type="file" accept="application/pdf,.pdf" hidden>
   </section>
 
-  <section>
+  <section class="edit-only">
     <h2>Selection <span id="selCount" class="count"></span></h2>
     <div class="acts">
       <button data-act="dup" title="Ctrl+D">Copy</button>
@@ -222,17 +233,32 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
   <section>
     <h2>Options</h2>
     <ul id="opts" class="list"></ul>
-    <div class="row">
+    <div class="row edit-only">
       <button id="optDup">Copy this option</button>
       <button id="optNew">Blank option</button>
     </div>
   </section>
 
+  <section class="edit-only">
+    <h2>Share with others</h2>
+    <p class="hint">Make a link that opens this layout read-only on the live site, with the aerial photo, boundary rings and checks. The layout is stored in the link itself, so it never changes: after edits, share a new link. The architect's drawing is never included.</p>
+    <div class="row">
+      <button id="shareOpt" class="primary">Link to this option</button>
+      <button id="shareAll">Link to all options</button>
+    </div>
+    <div id="shareBox" class="row" hidden>
+      <input id="shareUrl" type="text" readonly aria-label="Share link" style="flex:1 1 100%;font-family:var(--f-num);font-size:12px">
+      <button id="shareCopy">Copy link</button>
+      <a id="shareOpen" href="#" target="_blank" rel="noopener" style="align-self:center;font-size:13px;color:var(--accent)">Open it to check</a>
+    </div>
+    <p id="shareInfo" class="sub" hidden></p>
+  </section>
+
   <section>
     <h2>Project</h2>
     <div class="row">
-      <button id="saveBtn" class="primary">Save project</button>
-      <button id="openBtn">Open project</button>
+      <button id="saveBtn" class="primary edit-only">Save project</button>
+      <button id="openBtn" class="edit-only">Open project</button>
       <button id="pngBtn">Export PNG</button>
     </div>
     <input id="openFile" type="file" accept=".geojson,.json,application/json" hidden>
@@ -244,7 +270,7 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
       </select>
     </label>
     <label class="f chk" for="labelsChk"><input id="labelsChk" type="checkbox" checked> <span>Show labels on the map</span></label>
-    <details>
+    <details class="edit-only">
       <summary>Keyboard shortcuts</summary>
       <dl>
         <dt>V R C P M T</dt><dd>Select, rectangle, circle, polygon, measure, trace plan</dd>
@@ -559,7 +585,7 @@ function addPrim(g, e) {
   else if (e.t === 'line') L.polyline(e.pts.map(toLL), st).addTo(g);
   else if (e.t === 'dot') L.circleMarker(toLL(e.p), Object.assign(st, { radius: e.r })).addTo(g);
   else if (e.t === 'label') {
-    const movable = !!e.drag && mode === 'select';
+    const movable = !!e.drag && mode === 'select' && !viewer;
     const mk = L.marker(toLL(e.p), { pane: 'labels', interactive: movable, draggable: movable, keyboard: false,
       icon: L.divIcon({ className: 'lbl ' + (e.cls || '') + (movable ? ' drag' : ''), html: `<span${movable ? ' title="Drag to move this label. Double-click to put it back."' : ''}>${esc(e.text)}${e.sub ? `<small>${esc(e.sub)}</small>` : ''}</span>`, iconSize: [0, 0] }) }).addTo(g);
     if (movable) {
@@ -608,7 +634,7 @@ function handleIcon(cls, size) { return L.divIcon({ className: cls, iconSize: [s
 function renderHandles() {
   if (drag && drag.type !== 'move') return;
   handleGroup.clearLayers();
-  if (mode !== 'select') return;
+  if (mode !== 'select' || viewer) return;
   const po = state.plan;
   if (planEdit && po && planSrc && po.visible && !po.locked) {
     const pivot = [po.x, po.y], tip = (() => { const v = rot([0, po.h * planMpp(po) / 2 + 8], po.rot); return [po.x + v[0], po.y + v[1]]; })();
@@ -670,6 +696,7 @@ function endHandleDrag() { if (drag) pushUndo(drag.pre); drag = null; statusExtr
 function startMove(id, e) {
   if (mode !== 'select') return;
   const oe = e.originalEvent; if (oe.button !== 0) return;
+  if (viewer) { sel.clear(); sel.add(id); refresh(); return; }
   L.DomEvent.preventDefault(oe);
   if (oe.shiftKey || oe.ctrlKey || oe.metaKey) {
     if (sel.has(id)) { sel.delete(id); refresh(); return; }
@@ -859,7 +886,7 @@ function pushUndo(pre) { undoStack.push(pre ?? serialize()); if (undoStack.lengt
 function restore(str) { const o = JSON.parse(str); state.origin = o.origin; state.options = o.options; state.current = o.current; state.plan = o.plan || null; if (state.plan && planImg.dataset.id !== state.plan.id) idbGet('plan:' + state.plan.id).then(s => { if (s) { planSrc = s; refresh(); } }); for (const id of [...sel]) if (!byId(id)) sel.delete(id); refresh(); }
 function undo() { if (!undoStack.length) return; redoStack.push(serialize()); restore(undoStack.pop()); }
 function redo() { if (!redoStack.length) return; undoStack.push(serialize()); restore(redoStack.pop()); }
-function act(fn) { pushUndo(); fn(); refresh(); }
+function act(fn) { if (viewer) return; pushUndo(); fn(); refresh(); }
 
 function nextColor() { return COLORS[colorIdx++ % COLORS.length]; }
 function newShape(kind, name, color, extra) {
@@ -1070,7 +1097,7 @@ let toastTimer;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 3200); }
 
 /* ================= persistence ================= */
-function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify({ ...state, view: { c: map.getCenter(), z: map.getZoom() } })); } catch (e) { } }
+function saveLocal() { if (viewer) return; try { localStorage.setItem(KEY, JSON.stringify({ ...state, view: { c: map.getCenter(), z: map.getZoom() } })); } catch (e) { } }
 function loadLocal() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.options && s.options.length) return s; } catch (e) { } return null; }
 function mpToGeo(mp) {
   return { type: 'MultiPolygon', coordinates: mp.map(poly => poly.map(ring => {
@@ -1441,6 +1468,90 @@ async function onPlanFile(f) {
   } catch (err) { console.error(err); toast('Couldn’t read that PDF. ' + (err.message || '')); }
 }
 
+/* ================= share links (layout packed into the URL; no server) ================= */
+const PUBLIC_URL = 'https://september28.github.io/fairfield-road-optioneering/';
+let viewer = false;
+function b64uEnc(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function b64uDec(str) { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4)); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; }
+async function packText(str) {
+  const raw = new TextEncoder().encode(str);
+  if (!window.CompressionStream) return 'j.' + b64uEnc(raw);
+  const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  return 'z.' + b64uEnc(z);
+}
+async function unpackText(tok) {
+  const kind = tok.slice(0, 2), bytes = b64uDec(tok.slice(2));
+  if (kind === 'j.') return new TextDecoder().decode(bytes);
+  if (kind !== 'z.') throw new Error('Unknown link format');
+  return await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+}
+// Round to the centimetre and drop editor-only fields so links stay short.
+function slimShape(s) {
+  const r = v => typeof v === 'number' ? Math.round(v * 1000) / 1000 : Array.isArray(v) ? v.map(r) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, r(x)])) : v;
+  const o = r(s); delete o.locked; if (!o.hidden) delete o.hidden; if (!o.offset) delete o.offset; if (!o.noLabel) delete o.noLabel;
+  if (o.children) o.children = s.children.map(slimShape);
+  return o;
+}
+async function makeShareLink(all) {
+  const opts = all ? state.options : [state.options[state.current]];
+  const data = { v: 1, t: new Date().toISOString().slice(0, 10), b: state.basemap,
+    o: { lat: +state.origin.lat.toFixed(7), lng: +state.origin.lng.toFixed(7) },
+    n: opts.map(op => ({ name: op.name, shapes: op.shapes.filter(s => !s.hidden).map(slimShape) })), c: all ? state.current : 0 };
+  const base = /^https?:$/.test(location.protocol) ? location.origin + location.pathname : PUBLIC_URL;
+  return { url: base + '#share=' + await packText(JSON.stringify(data)), data };
+}
+async function onShare(all) {
+  if (!state.origin || !shapes().length) { toast('Add some shapes before sharing.'); return; }
+  const { url, data } = await makeShareLink(all);
+  $('#shareBox').hidden = false; $('#shareUrl').value = url; $('#shareOpen').href = url;
+  const names = data.n.map(o => o.name).join(', ');
+  $('#shareInfo').hidden = false;
+  $('#shareInfo').textContent = `Link to ${data.n.length === 1 ? 'option' : 'options'}: ${names}. ${url.length.toLocaleString('en-GB')} characters.${url.length > 8000 ? ' That’s long for some email and chat apps; sharing one option at a time keeps links shorter.' : ''}`;
+  copyText(url, 'Link copied. Paste it into an email or message.');
+}
+function copyText(text, okMsg) {
+  const inp = $('#shareUrl');
+  const fallback = () => { inp.focus(); inp.select(); toast('Press Ctrl+C to copy the selected link.'); };
+  try { navigator.clipboard.writeText(text).then(() => toast(okMsg), fallback); } catch (e) { fallback(); }
+}
+function enterViewer(d) {
+  viewer = true; document.body.classList.add('viewer');
+  state = { origin: d.o, current: Math.min(d.c || 0, d.n.length - 1), basemap: d.b || 'esri', plan: null,
+    options: d.n.map(o => ({ id: uid(), name: String(o.name || 'Shared option'), shapes: (o.shapes || []).map(s => { sanitize(s); s.locked = false; return s; }) })) };
+  const when = d.t ? new Date(d.t + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  $('#viewerText').textContent = `You're viewing ${d.n.length === 1 ? 'a layout' : d.n.length + ' layouts'} shared${when ? ' on ' + when : ''}. It's read-only. To change it, choose Edit a copy: it's added to your own options in this browser.`;
+  $('#viewerBanner').hidden = false;
+  map.setView([d.o.lat, d.o.lng], 18);
+  setBasemap(state.basemap); setMode('select'); refresh(); zoomTo(shapes());
+}
+// Re-express a shape's position about another site origin (shapes are metres from the origin).
+function moveToOrigin(s, from, to) {
+  const lat = from.lat + s.y / R_EARTH / D2R, lng = from.lng + s.x / (R_EARTH * Math.cos(from.lat * D2R)) / D2R;
+  s.x = (lng - to.lng) * D2R * R_EARTH * Math.cos(to.lat * D2R); s.y = (lat - to.lat) * D2R * R_EARTH;
+}
+async function adoptShared() {
+  const shared = state, mine = loadLocal();
+  const target = mine || { origin: null, options: [], current: 0, basemap: shared.basemap, plan: null };
+  if (!target.origin || !target.options.some(o => o.shapes.length)) target.origin = shared.origin;
+  const added = shared.options.map(o => ({ id: uid(), name: o.name + ' (shared)', shapes: o.shapes.map(s => { const c = clone(s); c.id = uid(); moveToOrigin(c, shared.origin, target.origin); return c; }) }));
+  target.options = target.options.filter(o => o.shapes.length || target.options.length > 1).concat(added);
+  if (!target.options.length) target.options = added;
+  target.current = target.options.indexOf(added[0]);
+  viewer = false; document.body.classList.remove('viewer'); $('#viewerBanner').hidden = true;
+  history.replaceState(null, '', location.pathname + location.search);
+  state = target; undoStack = []; redoStack = []; sel.clear();
+  state.options.forEach(o => o.shapes.forEach(sanitize));
+  if (state.plan) { const src = await idbGet('plan:' + state.plan.id); if (src) planSrc = src; }
+  setBasemap(state.basemap); setMode('select'); refresh(); zoomTo(shapes());
+  toast(`Added ${added.length === 1 ? `“${added[0].name}”` : added.length + ' options'} to your own options. Your changes now save in this browser.`);
+}
+$('#shareOpt').addEventListener('click', () => onShare(false));
+$('#shareAll').addEventListener('click', () => onShare(true));
+$('#shareCopy').addEventListener('click', () => copyText($('#shareUrl').value, 'Link copied.'));
+$('#viewerCopy').addEventListener('click', adoptShared);
+$('#viewerExit').addEventListener('click', () => { history.replaceState(null, '', location.pathname + location.search); location.reload(); });
+window.addEventListener('hashchange', () => { if (location.hash.startsWith('#share=')) location.reload(); });
+
 /* ================= find a place ================= */
 function parseLatLng(q) { const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/); return m ? [+m[1], +m[2]] : null; }
 async function geocode(q) {
@@ -1558,6 +1669,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Shift') shiftDown = true;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
   const k = e.key, lk = k.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+  if (viewer) { if (k === 'Escape' && sel.size) { sel.clear(); refresh(); } return; }
   if (ctrl) {
     const fn = { z: () => e.shiftKey ? redo() : undo(), y: redo, d: () => duplicate(), c: copySel, v: paste, g: () => e.shiftKey ? unmerge() : merge(),
       a: () => { shapes().filter(s => !s.hidden).forEach(s => sel.add(s.id)); refresh(); } }[lk];
@@ -1597,8 +1709,12 @@ async function firstRun() {
     refresh();
   }
 }
-(function init() {
+(async function init() {
   if (!PC) { document.body.innerHTML = '<p style="padding:20px">The geometry library didn’t load. Check your internet connection and reload.</p>'; return; }
+  if (location.hash.startsWith('#share=')) {
+    try { const d = JSON.parse(await unpackText(location.hash.slice(7))); if (!d.o || !Array.isArray(d.n) || !d.n.length) throw new Error('empty'); enterViewer(d); return; }
+    catch (e) { console.warn(e); history.replaceState(null, '', location.pathname + location.search); setTimeout(() => toast('That share link is incomplete or damaged, so it couldn’t be opened. Ask for it to be sent again.'), 600); }
+  }
   const saved = loadLocal();
   state = saved || { origin: null, options: [{ id: uid(), name: 'Option A', shapes: [] }], current: 0, basemap: 'esri' };
   if (state.current >= state.options.length) state.current = 0;
