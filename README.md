@@ -12,6 +12,7 @@ It's for optioneering and discussion. It doesn't replace the planning submission
   - a cricket square made of 3.05 m strips with middle stumps
   - 45 yd and 50 yd circles
 - **Boundary checks:** each square draws its minimum boundary from the nearer middle stump of every strip (50 yd by default, adjustable), plus a 3 yd safety margin. Anything marked as a hard object is checked against both. A table shows the largest boundary each strip allows.
+- **Straight and square boundaries:** you can set a separate square boundary, measured at right angles to the pitch from its centre, alongside the straight boundary along the pitch line. The required boundary is then drawn as an oval round each strip. The strip table shows how much straight and square room each strip has.
 - **Architect's plan overlay:** load a PDF site plan at its drawing scale. It's cropped to the red line, and you can align it with two reference points. Click elements on the plan to trace them into editable shapes.
 - **Options:** keep several layouts side by side. Save everything as a `.geojson` project file, which also opens in GIS software, and export a PNG of any option.
 - **Pros and cons:** write your own pros and cons for each option. **Compare options** shows every option side by side in a table, with each option's pros and cons next to its live check results (conflicts, close calls, and how much boundary each strip allows). **Copy table** puts it into Word, Excel or an email.

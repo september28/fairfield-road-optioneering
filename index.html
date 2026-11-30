@@ -461,8 +461,40 @@ function boundaryLocal(s, R) {
     return unionAll(cs);
   });
 }
+// One oval per strip: the straight boundary along the pitch line (from the stumps or the pitch centre)
+// and the square boundary at right angles from the pitch centre. Grown outwards by m (a true offset).
+function ovalRing(cx, a, b, m, n = 144) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const t = 2 * Math.PI * i / n, sx = Math.sin(t), cy = Math.cos(t);
+    let nx = sx / b, ny = cy / a; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+    out.push([cx + b * sx + m * nx, a * cy + m * ny]);
+  }
+  return out;
+}
+// The required boundary (plus m metres): circles round each origin, or straight-and-square ovals.
+function reqBoundaryLocal(s, m = 0) {
+  if (!s.bnd.sqOn) return boundaryLocal(s, s.bnd.R + m);
+  return memoize(`q${s.n},${s.sw},${s.pitch},${s.bnd.R},${s.bnd.from},${s.bnd.S},${m}`, () => {
+    const a = (s.bnd.from === 'centre' ? 0 : s.pitch / 2) + s.bnd.R;
+    return unionAll(stumpsLocal(s).map(o => [[ovalRing(o.c[0], a, s.bnd.S, m)]]));
+  });
+}
 
 // measurement helpers
+// Distance along a ray from p (unit direction d) to the first edge of mp; Infinity if it misses.
+function rayDist(p, d, mp) {
+  let best = Infinity;
+  for (const poly of mp) for (const ring of poly) for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], ex = b[0] - a[0], ey = b[1] - a[1];
+    const den = d[0] * ey - d[1] * ex; if (Math.abs(den) < 1e-12) continue;
+    const wx = a[0] - p[0], wy = a[1] - p[1], t = (wx * ey - wy * ex) / den, u = (wx * d[1] - wy * d[0]) / den;
+    if (t >= 0 && u >= 0 && u <= 1 && t < best) best = t;
+  }
+  return best;
+}
+const unit = (p, q) => { const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
+const mYd = v => isFinite(v) ? `${fmtM(v)} (${ydTxt(v)})` : 'nothing in line';
 function segDist(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy; let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }
 function ringDist(p, ring) { let m = Infinity; for (let i = 0; i < ring.length; i++) m = Math.min(m, segDist(p, ring[i], ring[(i + 1) % ring.length])); return m; }
 function inRing(p, ring) { let inside = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if (((yi > p[1]) !== (yj > p[1])) && (p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi)) inside = !inside; } return inside; }
@@ -492,7 +524,20 @@ function computeChecks(opt = state.options[state.current]) {
     const R = sq.bnd.R, m = sq.bnd.margin || 0;
     const origins = stumpsWorld(sq).map(o => ({ strip: o.strip,
       pts: sq.bnd.from === 'centre' ? [{ p: o.c, end: 'pitch centre' }] : [{ p: o.a, end: 'end A' }, { p: o.b, end: 'end B' }] }));
-    if (sq.bnd.on) {
+    const fromTxt = sq.bnd.from === 'centre' ? 'the pitch centre' : 'the stumps';
+    if (sq.bnd.on && sq.bnd.sqOn) {
+      if (!hard.length) res.noHard = true;
+      const f = tf(sq), inner = mapMP(reqBoundaryLocal(sq, 0), f), zone = m > 0 ? mapMP(reqBoundaryLocal(sq, m), f) : inner;
+      const need = `Needs ${ydTxt(R)} straight (from ${fromTxt}) and ${ydTxt(sq.bnd.S)} square (from the pitch centre)${m > 0 ? `, plus a ${f2(m)} m margin` : ''}.`;
+      for (const h of hard) {
+        const g = geom(h); let status, text;
+        if (intersects(g, inner)) { status = 'fail'; text = 'Inside the straight and square boundary'; }
+        else if (m > 0 && intersects(g, zone)) { status = 'fail'; text = 'Inside the safety margin'; }
+        else { const d = polyDist(g, zone); status = d < 2 ? 'warn' : 'ok'; text = `${fmtM(d)} clear of the ${m > 0 ? 'safety margin' : 'boundary'}`; }
+        if (status === 'fail') res.conflicts.add(h.id);
+        res.items.push({ status, title: `${h.name} and ${sq.name}`, text, sub: need });
+      }
+    } else if (sq.bnd.on) {
       if (!hard.length) res.noHard = true;
       for (const h of hard) {
         let best = { d: Infinity };
@@ -508,13 +553,30 @@ function computeChecks(opt = state.options[state.current]) {
       }
     }
     if (limits.length || hard.length) {
-      const rows = origins.map(o => {
+      // Straight is measured along the pitch line, square at right angles to it from the pitch centre.
+      const f = tf(sq), O = f([0, 0]), ax = unit(O, f([0, 1])), px = unit(O, f([1, 0])), neg = v => [-v[0], -v[1]];
+      const ray = rays => {
+        let best = { d: Infinity, by: '–' };
+        for (const [p, d] of rays) {
+          for (const l of limits) { const t = rayDist(p, d, geom(l)); if (t < best.d) best = { d: t, by: l.name }; }
+          for (const h of hard) { const g = geom(h), t = inMP(p, g) ? 0 : rayDist(p, d, g); if (t < best.d) best = { d: t, by: h.name }; }
+        }
+        return best;
+      };
+      const S = sq.bnd.S, short = 5 * YD;
+      const rows = stumpsWorld(sq).map((w, i) => {
+        const o = origins[i];
         let best = { d: Infinity, by: '–' };
         for (const q of o.pts) {
           for (const l of limits) { const d = outlineDist(q.p, geom(l)); if (d < best.d) best = { d, by: l.name }; }
           for (const h of hard) { const d = solidDist(q.p, geom(h)); if (d < best.d) best = { d, by: h.name }; }
         }
-        return { strip: o.strip + 1, avail: best.d - m, by: best.by };
+        const st = ray(sq.bnd.from === 'centre' ? [[w.c, ax], [w.c, neg(ax)]] : [[w.a, neg(ax)], [w.b, ax]]);
+        const sqr = ray([[w.c, px], [w.c, neg(px)]]);
+        const straight = st.d - m, square = sqr.d - m;
+        const status = straight >= R && square >= S ? 'ok' : straight >= R - short && square >= S - short ? 'warn' : 'fail';
+        return { strip: o.strip + 1, avail: best.d - m, by: best.by, straight, square, stBy: st.by, sqBy: sqr.by,
+          tight: straight - R <= square - S ? st.by : sqr.by, status };
       });
       res.tables.push({ sq, rows, m });
     }
@@ -562,11 +624,18 @@ function shapeSpec(s, ctx) {
     ex.push({ t: 'label', p: f([W / 2 + 2.2, s.pitch / 2]), text: 'B', cls: 'tiny' });
     if (s.bnd.on) {
       const R = s.bnd.R, m = s.bnd.margin || 0;
-      ex.push({ t: 'poly', pane: 'zones', mp: mapMP(boundaryLocal(s, R), f), style: { color: '#ffffff', weight: 2.2, fillColor: '#ffffff', fillOpacity: 0.05 } });
-      if (m > 0) ex.push({ t: 'poly', pane: 'zones', mp: mapMP(boundaryLocal(s, R + m), f), style: { color: '#ff9f1c', weight: 2, dashArray: '8 6', fill: false } });
+      ex.push({ t: 'poly', pane: 'zones', mp: mapMP(reqBoundaryLocal(s, 0), f), style: { color: '#ffffff', weight: 2.2, fillColor: '#ffffff', fillOpacity: 0.05 } });
+      if (m > 0) ex.push({ t: 'poly', pane: 'zones', mp: mapMP(reqBoundaryLocal(s, m), f), style: { color: '#ff9f1c', weight: 2, dashArray: '8 6', fill: false } });
       if (s.bnd.max) ex.push({ t: 'poly', pane: 'zones', mp: mapMP(boundaryLocal(s, YD90), f), style: { color: '#ffffff', weight: 1.5, dashArray: '2 6', fill: false } });
       const top = (s.bnd.from === 'centre' ? 0 : s.pitch / 2) + R;
-      if (ctx.labels) placeLabel(ex, s, 'ring', f([0, top - 3.5]), { text: `Boundary ${f2(R)} m (${ydTxt(R)})`, sub: m > 0 ? `+ ${f2(m)} m (${ydTxt(m)}) safety margin` : '', cls: 'ring' });
+      const ringTxt = s.bnd.sqOn ? `Straight ${f2(R)} m (${ydTxt(R)})` : `Boundary ${f2(R)} m (${ydTxt(R)})`;
+      if (ctx.labels) placeLabel(ex, s, 'ring', f([0, top - 3.5]), { text: ringTxt, sub: m > 0 ? `+ ${f2(m)} m (${ydTxt(m)}) safety margin` : '', cls: 'ring' });
+      if (s.bnd.sqOn) {
+        // Square of the wicket: right angles to the pitch, from the centre of the outermost strips.
+        const S = s.bnd.S, x0 = W / 2 - s.sw / 2;
+        for (const k of [1, -1]) ex.push({ t: 'line', pane: 'decor', pts: [f([k * x0, 0]), f([k * (x0 + S), 0])], style: { color: '#ffffff', weight: 1.5, dashArray: '6 5', opacity: 0.9 } });
+        if (ctx.labels) placeLabel(ex, s, 'square', f([x0 + S * 0.72, 0]), { text: `Square ${f2(S)} m (${ydTxt(S)})`, sub: 'from the pitch centre', cls: 'ring' });
+      }
     }
     label = f([0, L / 2 + 4.5]); sub = `${s.n} strips · ${f2(W)} × ${f2(L)} m`;
   } else if (s.kind === 'rect') {
@@ -943,7 +1012,7 @@ function newShape(kind, name, color, extra) {
 function addShape(s, select = true) { shapes().push(s); if (select) { sel.clear(); sel.add(s.id); } return s; }
 const PRESETS = {
   padel: () => newShape('rect', 'Padel building', '#ffb703', { w: 31.582, h: 26.092, role: 'hard', detail: 'padel' }),
-  square: () => newShape('square', 'Cricket square', '#9ad36a', { n: 8, sw: 3.05, pitch: 20.12, ends: 2.5, bnd: { on: true, R: YD50, from: 'stump', margin: MARGIN, max: false } }),
+  square: () => newShape('square', 'Cricket square', '#9ad36a', { n: 8, sw: 3.05, pitch: 20.12, ends: 2.5, bnd: { on: true, R: YD50, from: 'stump', margin: MARGIN, max: false, sqOn: true, S: YD50 } }),
   c45: () => newShape('circle', 'Circle 45 yd', '#4cc9f0', { r: YD45 }),
   c50: () => newShape('circle', 'Circle 50 yd', '#4cc9f0', { r: YD50 }),
 };
@@ -1020,11 +1089,16 @@ function fieldsFor(s) {
     F.push({ k: 'ends', label: 'Square beyond each set of stumps (m)', type: 'num', step: 0.1, min: 0, cls: 'wide' });
     F.push({ head: 'Boundary' });
     F.push({ k: 'bnd.on', label: 'Draw boundary rings and run checks', type: 'check', cls: 'wide' });
-    F.push({ k: 'bnd.R', label: 'Minimum boundary (m)', type: 'num', step: 0.01, min: 1, cls: 'wide' });
-    F.push({ chipsOnly: 'bnd.R', chips: [['50 yd', YD50], ['45 yd', YD45], ['35 m (U10/11)', 35], ['30 m (U8/9)', 30]] });
+    F.push({ k: 'bnd.R', label: s.bnd.sqOn ? 'Straight boundary, along the pitch line (m)' : 'Minimum boundary (m)', type: 'num', step: 0.01, min: 1, cls: 'wide' });
+    F.push({ chipsOnly: 'bnd.R', chips: [['60 yd', 60 * YD], ['50 yd', YD50], ['45 yd', YD45], ['35 m (U10/11)', 35], ['30 m (U8/9)', 30]] });
+    F.push({ k: 'bnd.sqOn', label: 'Set a separate square boundary (at right angles to the pitch)', type: 'check', cls: 'wide' });
+    if (s.bnd.sqOn) {
+      F.push({ k: 'bnd.S', label: 'Square boundary, from the pitch centre (m)', type: 'num', step: 0.01, min: 1, cls: 'wide' });
+      F.push({ chipsOnly: 'bnd.S', chips: [['55 yd', 55 * YD], ['50 yd', YD50], ['45 yd', YD45], ['40 yd', 40 * YD], ['35 m', 35]] });
+    }
     F.push({ k: 'bnd.margin', label: 'Safety margin beyond the boundary (m)', type: 'num', step: 0.01, min: 0, cls: 'wide' });
     F.push({ chipsOnly: 'bnd.margin', chips: [['3 yd', MARGIN], ['5 yd', 5 * YD], ['None', 0]] });
-    F.push({ k: 'bnd.from', label: 'Measure from', type: 'select', opts: [['stump', 'Nearer middle stump'], ['centre', 'Centre of pitch']], cls: 'wide' });
+    F.push({ k: 'bnd.from', label: s.bnd.sqOn ? 'Measure the straight boundary from' : 'Measure from', type: 'select', opts: [['stump', 'Nearer middle stump'], ['centre', 'Centre of pitch']], cls: 'wide' });
     F.push({ k: 'bnd.max', label: 'Also show the 90 yd maximum', type: 'check', cls: 'wide' });
   } else {
     F.push({ k: 'offset', label: 'Offset ring (m)', type: 'num', step: 0.01, min: 0, cls: 'wide', chips: [['None', 0], ['3 yd safety margin', MARGIN]] });
@@ -1048,7 +1122,7 @@ function fieldHTML(fd) {
 let propsKey = '';
 function renderProps() {
   const box = $('#props'), ss = selected();
-  const key = ss.length === 1 ? ss[0].id + ':' + ss[0].kind : 'n' + ss.length;
+  const key = ss.length === 1 ? ss[0].id + ':' + ss[0].kind + (ss[0].kind === 'square' ? ':' + !!ss[0].bnd.sqOn : '') : 'n' + ss.length;
   if (key !== propsKey) {
     propsKey = key;
     if (!ss.length) box.innerHTML = `<p class="muted" style="grid-column:1/-1">Nothing selected. Click a shape on the map, or add one above.</p>`;
@@ -1072,7 +1146,8 @@ function renderProps() {
     const s = ss[0], ll = toLL([s.x, s.y]), g = localGeom(s);
     rows.push(['Centre', `${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}`]);
     if (s.kind === 'circle') rows.push(['Diameter', `${f2(2 * s.r)} m`]);
-    if (s.kind === 'square') { const { W, L } = sqDims(s); rows.push(['Square', `${f2(W)} × ${f2(L)} m`]); if (s.bnd.on) rows.push(['Boundary', `${f2(s.bnd.R)} m · ${ydTxt(s.bnd.R)}`], ['To margin edge', `${f2(s.bnd.R + s.bnd.margin)} m`]); }
+    if (s.kind === 'square') { const { W, L } = sqDims(s); rows.push(['Square', `${f2(W)} × ${f2(L)} m`]); if (s.bnd.on && s.bnd.sqOn) rows.push(['Straight', `${f2(s.bnd.R)} m · ${ydTxt(s.bnd.R)}`], ['Square', `${f2(s.bnd.S)} m · ${ydTxt(s.bnd.S)}`], ['Margin', `${f2(s.bnd.margin)} m`]);
+      else if (s.bnd.on) rows.push(['Boundary', `${f2(s.bnd.R)} m · ${ydTxt(s.bnd.R)}`], ['To margin edge', `${f2(s.bnd.R + s.bnd.margin)} m`]); }
     if (s.kind === 'poly' || s.kind === 'union') { const bb = bboxMP(g); rows.push(['Extent', `${f2(bb.x1 - bb.x0)} × ${f2(bb.y1 - bb.y0)} m`]); }
     if (s.kind !== 'square') rows.push(['Area', `${Math.round(areaMP(g)).toLocaleString('en-GB')} m²`]);
     if (s.kind === 'union') rows.push(['Made from', `${s.children.length} shapes`]);
@@ -1085,7 +1160,7 @@ function sanitize(s) {
   s.rot = norm(+s.rot || 0);
   if (s.kind === 'rect') { s.w = Math.max(0.2, s.w); s.h = Math.max(0.2, s.h); }
   if (s.kind === 'circle') s.r = Math.max(0.2, s.r);
-  if (s.kind === 'square') { s.n = Math.max(1, Math.min(40, Math.round(s.n))); s.sw = Math.max(0.5, s.sw); s.pitch = Math.max(5, s.pitch); s.ends = Math.max(0, s.ends); s.bnd.R = Math.max(1, s.bnd.R); s.bnd.margin = Math.max(0, s.bnd.margin); }
+  if (s.kind === 'square') { s.n = Math.max(1, Math.min(40, Math.round(s.n))); s.sw = Math.max(0.5, s.sw); s.pitch = Math.max(5, s.pitch); s.ends = Math.max(0, s.ends); s.bnd.R = Math.max(1, s.bnd.R); s.bnd.margin = Math.max(0, s.bnd.margin); s.bnd.sqOn = !!s.bnd.sqOn; s.bnd.S = Math.max(1, +s.bnd.S || YD50); }
   s.offset = Math.max(0, +s.offset || 0);
   if (s.labOff && (typeof s.labOff !== 'object' || Array.isArray(s.labOff))) delete s.labOff;
   if (!/^#[0-9a-f]{6}$/i.test(s.color || '')) s.color = '#4cc9f0';
@@ -1097,8 +1172,16 @@ function renderChecks() {
   const label = { ok: 'Clear', warn: 'Close', fail: 'Conflict' };
   let h = c.items.map(it => `<div class="chk-item ${it.status}"><span class="pill">${label[it.status]}</span><div><b>${esc(it.title)}</b><div>${esc(it.text)}</div>${it.sub ? `<div class="sub">${esc(it.sub)}</div>` : ''}</div></div>`).join('');
   if (c.noHard) h += `<p class="muted">No hard objects yet. Set <b>Treat as: Hard object</b> on buildings, fences or seating to test them.</p>`;
+  const cell = v => isFinite(v) ? `${fmtM(v)} <span>${ydTxt(v)}</span>` : '<span>clear</span>';
   for (const t of c.tables) {
     const from = t.sq.bnd.from === 'centre' ? 'the pitch centre' : 'the nearer middle stump';
+    if (t.sq.bnd.sqOn) {
+      const R = t.sq.bnd.R, S = t.sq.bnd.S;
+      h += `<table class="strips"><caption>${esc(t.sq.name)}: straight and square room for each strip</caption><thead><tr><th>Strip</th><th>Straight</th><th>Square</th><th>Limited by</th></tr></thead><tbody>${t.rows.map(r =>
+        `<tr class="${r.status}"><td>${r.strip}</td><td class="num" title="Limited by ${esc(r.stBy)}">${cell(r.straight)}</td><td class="num" title="Limited by ${esc(r.sqBy)}">${cell(r.square)}</td><td>${esc(r.tight)}</td></tr>`).join('')}</tbody></table>
+        <p class="sub">Straight is measured along the pitch line from ${from}. Square is measured at right angles to the pitch from its centre. Both run to the nearest hard object${c.noLimit ? '' : ' or field edge'}, less the ${f2(t.m)} m safety margin. Green meets ${ydTxt(R)} straight and ${ydTxt(S)} square, amber is up to 5 yd short, and red is more than 5 yd short. "Clear" means nothing lies on that line.${c.noLimit ? ' To include fences, hedges and roads, draw the usable field edge as a polygon and set <b>Treat as: Usable field edge</b>.' : ''}</p>`;
+      continue;
+    }
     h += `<table class="strips"><caption>${esc(t.sq.name)}: largest boundary each strip allows</caption><thead><tr><th>Strip</th><th>Max boundary</th><th>Limited by</th></tr></thead><tbody>${t.rows.map(r =>
       `<tr class="${r.avail >= YD50 ? 'ok' : r.avail >= YD45 ? 'warn' : 'fail'}"><td>${r.strip}</td><td class="num">${fmtM(r.avail)} <span>${ydTxt(r.avail)}</span></td><td>${esc(r.by)}</td></tr>`).join('')}</tbody></table>
       <p class="sub">Distance from ${from} to the nearest hard object${c.noLimit ? '' : ' or field edge'}, less the ${f2(t.m)} m safety margin. Green meets 50 yd, amber meets 45 yd only, red is under 45 yd.${c.noLimit ? ' To include fences, hedges and roads, draw the usable field edge as a polygon and set <b>Treat as: Usable field edge</b>.' : ''}</p>`;
@@ -1158,14 +1241,14 @@ function toGeoJSON() {
       const props = { option: opt.name, name: s.name, kind: s.kind, role: s.role, rotation_deg: +(+s.rot).toFixed(2), area_m2: Math.round(areaMP(localGeom(s))) };
       if (s.kind === 'rect') Object.assign(props, { width_m: s.w, depth_m: s.h });
       if (s.kind === 'circle') props.radius_m = s.r;
-      if (s.kind === 'square') Object.assign(props, { strips: s.n, strip_width_m: s.sw, boundary_m: s.bnd.R, margin_m: s.bnd.margin, measured_from: s.bnd.from });
+      if (s.kind === 'square') Object.assign(props, { strips: s.n, strip_width_m: s.sw, boundary_m: s.bnd.R, margin_m: s.bnd.margin, measured_from: s.bnd.from, ...(s.bnd.sqOn ? { square_boundary_m: s.bnd.S } : {}) });
       features.push({ type: 'Feature', properties: props, geometry: mpToGeo(worldGeom(s)) });
       if (s.kind === 'square') {
         features.push({ type: 'Feature', properties: { option: opt.name, name: s.name + ' middle stumps', kind: 'stumps' },
           geometry: { type: 'MultiPoint', coordinates: stumpsWorld(s).flatMap(o => [o.a, o.b]).map(p => { const ll = toLL(p); return [+ll[1].toFixed(7), +ll[0].toFixed(7)]; }) } });
         if (s.bnd.on) {
-          features.push({ type: 'Feature', properties: { option: opt.name, name: `${s.name} boundary ${f2(s.bnd.R)} m`, kind: 'boundary' }, geometry: mpToGeo(mapMP(boundaryLocal(s, s.bnd.R), tf(s))) });
-          if (s.bnd.margin > 0) features.push({ type: 'Feature', properties: { option: opt.name, name: `${s.name} safety margin`, kind: 'margin' }, geometry: mpToGeo(mapMP(boundaryLocal(s, s.bnd.R + s.bnd.margin), tf(s))) });
+          features.push({ type: 'Feature', properties: { option: opt.name, name: s.bnd.sqOn ? `${s.name} boundary ${f2(s.bnd.R)} m straight, ${f2(s.bnd.S)} m square` : `${s.name} boundary ${f2(s.bnd.R)} m`, kind: 'boundary' }, geometry: mpToGeo(mapMP(reqBoundaryLocal(s, 0), tf(s))) });
+          if (s.bnd.margin > 0) features.push({ type: 'Feature', properties: { option: opt.name, name: `${s.name} safety margin`, kind: 'margin' }, geometry: mpToGeo(mapMP(reqBoundaryLocal(s, s.bnd.margin), tf(s))) });
         }
       }
     }
@@ -1250,7 +1333,7 @@ function exportPNG() {
   // title block
   const opt = state.options[state.current];
   const lines = lastChecks.items.slice(0, 6).map(it => [it.status, `${it.title}: ${it.text}`]);
-  for (const t of lastChecks.tables) { const n50 = t.rows.filter(r => r.avail >= YD50).length, n45 = t.rows.filter(r => r.avail >= YD45).length; lines.push([n45 === t.rows.length ? (n50 === t.rows.length ? 'ok' : 'warn') : 'fail', `${t.sq.name}: ${n50}/${t.rows.length} strips allow 50 yd, ${n45}/${t.rows.length} allow 45 yd`]); }
+  for (const t of lastChecks.tables) { const su = stripSummary(t); lines.push([su.status, `${t.sq.name}: ${su.short}`]); }
   c.font = '12px "IBM Plex Sans", sans-serif';
   const bw = Math.min(W - 24, Math.max(330, ...lines.map(([, t]) => c.measureText(t).width + 40)));
   const bh = 74 + lines.length * 17;
@@ -1536,11 +1619,21 @@ for (const [id, k] of [['#prosTxt', 'pros'], ['#consTxt', 'cons']]) {
 function optionSummary(op) {
   const c = computeChecks(op), n = { fail: 0, warn: 0, ok: 0 };
   c.items.forEach(i => n[i.status]++);
-  const strips = c.tables.map(t => {
-    const n50 = t.rows.filter(r => r.avail >= YD50).length, n45 = t.rows.filter(r => r.avail >= YD45).length, worst = Math.min(...t.rows.map(r => r.avail));
-    return { name: t.sq.name, text: `${n50} of ${t.rows.length} strips allow 50 yd, ${n45} allow 45 yd. Tightest strip: ${fmtM(worst)} (${ydTxt(worst)}).` };
-  });
+  const strips = c.tables.map(t => ({ name: t.sq.name, text: stripSummary(t).text }));
   return { c, n, strips, issues: c.items.filter(x => x.status !== 'ok') };
+}
+// One-line summary of a square's strip table, for the PNG title block and the comparison table.
+function stripSummary(t) {
+  const N = t.rows.length, min = k => Math.min(...t.rows.map(r => r[k]));
+  if (t.sq.bnd.sqOn) {
+    const R = t.sq.bnd.R, S = t.sq.bnd.S, nOk = t.rows.filter(r => r.status === 'ok').length, nWarn = t.rows.filter(r => r.status === 'warn').length;
+    const status = nOk === N ? 'ok' : nOk + nWarn === N ? 'warn' : 'fail';
+    return { status, short: `${nOk}/${N} strips meet ${ydTxt(R)} straight and ${ydTxt(S)} square`,
+      text: `${nOk} of ${N} strips meet ${ydTxt(R)} straight and ${ydTxt(S)} square. Tightest straight: ${mYd(min('straight'))}. Tightest square: ${mYd(min('square'))}.` };
+  }
+  const n50 = t.rows.filter(r => r.avail >= YD50).length, n45 = t.rows.filter(r => r.avail >= YD45).length, worst = min('avail');
+  return { status: n45 === N ? (n50 === N ? 'ok' : 'warn') : 'fail', short: `${n50}/${N} strips allow 50 yd, ${n45}/${N} allow 45 yd`,
+    text: `${n50} of ${N} strips allow 50 yd, ${n45} allow 45 yd. Tightest strip: ${fmtM(worst)} (${ydTxt(worst)}).` };
 }
 const tallyText = n => [n.fail && `${n.fail} conflict${n.fail > 1 ? 's' : ''}`, n.warn && `${n.warn} close`, n.ok && `${n.ok} clear`].filter(Boolean).join(', ');
 function renderMatrix() {
