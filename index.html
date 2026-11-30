@@ -735,7 +735,7 @@ function shapeSpec(s, ctx) {
           ex.push({ t: 'line', pane: 'decor', pts: [h.p, h.q], style: { color, weight: 2, opacity: 0.95 } });
           ex.push({ t: 'dot', pane: 'decor', p: h.q, r: 3.5, style: { color: '#111', weight: 1, fillColor: color, fillOpacity: 1 } });
           const d = Math.hypot(h.q[0] - h.p[0], h.q[1] - h.p[1]);
-          if (ctx.labels) placeLabel(ex, s, key, [h.p[0] + (h.q[0] - h.p[0]) * at, h.p[1] + (h.q[1] - h.p[1]) * at], { text: `${name} ${fmtM(d)}`, sub: ydTxt(d), cls: 'ring', color });
+          if (ctx.labels) placeLabel(ex, s, key, [h.p[0] + (h.q[0] - h.p[0]) * at, h.p[1] + (h.q[1] - h.p[1]) * at], { text: `${name} ${fmtM(d)}`, sub: `${ydTxt(d)} to ${rope.name}`, cls: 'ring', color });
         };
         row.st.forEach((h, i) => dim(h, 'mst' + i, 'Straight', '#ffd166'));
         row.sqr.forEach((h, i) => dim(h, 'msq' + i, 'Square', '#7bdff2'));
