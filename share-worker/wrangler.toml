@@ -1,0 +1,8 @@
+name = "fairfield-share"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Short-link storage (created with `wrangler kv namespace create SHARES`).
+[[kv_namespaces]]
+binding = "SHARES"
+id = "6f42201cdccb4c97b9cc4ecea04800bb"

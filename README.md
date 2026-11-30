@@ -17,13 +17,24 @@ It's for optioneering and discussion. It doesn't replace the planning submission
 - **Architect's plan overlay:** load a PDF site plan at its drawing scale. It's cropped to the red line, and you can align it with two reference points. Click elements on the plan to trace them into editable shapes.
 - **Options:** keep several layouts side by side. Save everything as a `.geojson` project file, which also opens in GIS software, and export a PNG of any option.
 - **Pros and cons:** write your own pros and cons for each option. **Compare options** shows every option side by side in a table, with each option's pros and cons next to its live check results (conflicts, close calls, and how much boundary each strip allows). **Copy table** puts it into Word, Excel or an email.
-- **Share links:** turn one option, or all of them, into a link. It opens a read-only view on this site with the imagery, boundary rings and checks. The layout is stored inside the link itself, with nothing kept on a server, so a link never changes after it's sent. The recipient can choose "Edit a copy" to work from it. Architect's plan overlays are never included in links.
+- **Share links:** turn one option, or all of them, into a short link. It opens a read-only view on this site with the imagery, boundary rings and checks. The layout is saved under a random code by a small Cloudflare Worker ([share-worker](share-worker/)), so a link never changes after it's sent. If the service can't be reached, the tool falls back to a long link that holds the layout itself. The recipient can choose "Edit a copy" to work from it. Architect's plan overlays are never included in links.
 
 ## Using it
 
 Open the published page, or `index.html` locally, in Chrome or Edge. Your work saves automatically in that browser. Use **Save project** to keep a file you can share or reopen anywhere.
 
-PDFs and project files you open are read inside your own browser. Nothing is uploaded.
+PDFs and project files you open are read inside your own browser. Nothing is uploaded, except the layout you choose to share with a short link.
+
+### Short-link service
+
+`share-worker/` is a Cloudflare Worker with Workers KV storage, on the free plan. To redeploy it after changes:
+
+```
+cd share-worker
+npx wrangler deploy
+```
+
+Stored layouts can be viewed or deleted in the Cloudflare dashboard under Storage & Databases → KV → SHARES.
 
 ## Accuracy and data
 
