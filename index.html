@@ -121,6 +121,10 @@ table.strips tr td:first-child{border-left:4px solid transparent}
 table.strips tr.ok td:first-child{border-left-color:var(--ok)}
 table.strips tr.warn td:first-child{border-left-color:var(--warn)}
 table.strips tr.fail td:first-child{border-left-color:var(--bad)}
+table.rope{margin-top:12px;font-size:12px}
+table.rope th,table.rope td{padding:3px 3px}
+table.rope td.num span{display:block;font-size:11px}
+ul.rope-sum{margin:6px 0 0;padding-left:16px;font-size:12.5px;display:grid;gap:3px}
 .list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
 .list li{display:flex;gap:4px;align-items:stretch}
 .list li .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 8px}
@@ -495,6 +499,86 @@ function rayDist(p, d, mp) {
 }
 const unit = (p, q) => { const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
 const mYd = v => isFinite(v) ? `${fmtM(v)} (${ydTxt(v)})` : 'nothing in line';
+function closestOnRings(p, rings) {
+  let best = { d: Infinity, q: p };
+  for (const ring of rings) for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+    const q = [a[0] + t * dx, a[1] + t * dy], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    if (d < best.d) best = { d, q };
+  }
+  return best;
+}
+// Points every ~step metres along the rings, each weighted by the length of rope it stands for.
+function sampleRings(rings, step = 1) {
+  const out = [];
+  for (const ring of rings) for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(l / step));
+    for (let k = 0; k < n; k++) out.push({ p: [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n], w: l / n });
+  }
+  return out;
+}
+
+/* ================= measuring an existing (drawn) boundary from a square ================= */
+const ropeCandidates = sq => shapes().filter(x => x.kind !== 'square' && x.id !== sq.id && x.kind !== 'rect');
+// New ids for a list of shapes (copies), keeping each square's link to the boundary it measures.
+function reIdShapes(list) {
+  const ids = new Map(); list.forEach(s => { const n = uid(); ids.set(s.id, n); s.id = n; });
+  list.forEach(s => { if (s.bnd && s.bnd.ref) s.bnd.ref = ids.get(s.bnd.ref) || ''; });
+  return list;
+}
+function ropeFor(sq, list = shapes()) { const id = sq.bnd && sq.bnd.ref; return id ? list.find(s => s.id === id && !s.hidden && s.kind !== 'square') || null : null; }
+// For each strip: straight along the pitch line, square at right angles from the pitch centre, and the
+// nearest, average and furthest points of the rope from the nearer middle stump. Averages are taken along
+// the rope's length, so every metre of rope counts equally.
+function measureRope(sq, b) {
+  const G = worldGeom(b), rings = G.map(poly => poly[0]);
+  const f = tf(sq), O = f([0, 0]), ax = unit(O, f([0, 1])), px = unit(O, f([1, 0])), neg = v => [-v[0], -v[1]];
+  const pts = sampleRings(rings, 1), per = pts.reduce((t, s) => t + s.w, 0);
+  const R = sq.bnd.R, S = sq.bnd.S, fromC = sq.bnd.from === 'centre', short = 5 * YD;
+  const hit = (p, d) => { const t = rayDist(p, d, G); return { d: t, p, q: isFinite(t) ? [p[0] + d[0] * t, p[1] + d[1] * t] : null }; };
+  const rows = stumpsWorld(sq).map(w => {
+    const inside = inMP(w.c, G);
+    const st = fromC ? [hit(w.c, neg(ax)), hit(w.c, ax)] : [hit(w.a, neg(ax)), hit(w.b, ax)];
+    const sqr = [hit(w.c, px), hit(w.c, neg(px))];
+    const nA = closestOnRings(w.a, rings), nB = closestOnRings(w.b, rings);
+    const near = nA.d <= nB.d ? { ...nA, p: w.a, end: 'A' } : { ...nB, p: w.b, end: 'B' };
+    let sum = 0, far = 0, under = 0;
+    for (const s of pts) {
+      const d = Math.min(Math.hypot(s.p[0] - w.a[0], s.p[1] - w.a[1]), Math.hypot(s.p[0] - w.b[0], s.p[1] - w.b[1]));
+      sum += d * s.w; if (d > far) far = d; if (d < R) under += s.w;
+    }
+    const straight = Math.min(st[0].d, st[1].d), square = Math.min(sqr[0].d, sqr[1].d);
+    const status = !inside ? 'fail' : sq.bnd.sqOn
+      ? (straight >= R && square >= S ? 'ok' : straight >= R - short && square >= S - short ? 'warn' : 'fail')
+      : (near.d >= R ? 'ok' : near.d >= R - short ? 'warn' : 'fail');
+    return { strip: w.strip + 1, inside, st, sqr, straight, square, near, avg: per ? sum / per : NaN, far, under: per ? under / per : 0, status };
+  });
+  return { sq, b, rows, per };
+}
+function ropeSummary(r) {
+  const rows = r.rows.filter(x => x.inside), R = r.sq.bnd.R;
+  if (!rows.length) return { status: 'fail', lines: [`None of the pitches sits inside ${esc(r.b.name)}.`], short: `${r.b.name}: no pitch inside it`, text: `No pitch sits inside ${r.b.name}.` };
+  const val = (x, k) => k === 'near' ? x.near.d : x[k];
+  const lo = k => rows.reduce((m, x) => val(x, k) < val(m, k) ? x : m), hi = k => rows.reduce((m, x) => val(x, k) > val(m, k) ? x : m);
+  const rng = k => { const a = val(lo(k), k), b = val(hi(k), k); return Math.abs(a - b) < 0.05 ? mYd(a) : `${fmtM(a)} to ${fmtM(b)} (${ydTxt(a)} to ${ydTxt(b)})`; };
+  const ydR = k => { const a = Math.round(val(lo(k), k) / YD), b = Math.round(val(hi(k), k) / YD); return a === b ? `${a} yd` : `${a}–${b} yd`; };
+  const nr = lo('near'), pctLo = Math.round(lo('under').under * 100), pctHi = Math.round(hi('under').under * 100);
+  const pct = pctLo === pctHi ? `${pctLo}% of the rope` : `${pctLo}% to ${pctHi}% of the rope, depending on the strip`;
+  const fromTxt = r.sq.bnd.from === 'centre' ? 'the pitch centre' : 'the stumps';
+  const n = { ok: 0, warn: 0, fail: 0 }; r.rows.forEach(x => n[x.status]++);
+  const status = n.ok === r.rows.length ? 'ok' : n.fail ? 'fail' : 'warn';
+  const lines = [
+    `<b>Straight</b> (from ${fromTxt}): ${rng('straight')}. Shortest on strip ${lo('straight').strip}.`,
+    `<b>Square</b> (from the pitch centre): ${rng('square')}. Shortest on strip ${lo('square').strip}.`,
+    `<b>Nearest point</b> to a middle stump: ${mYd(nr.near.d)}, from strip ${nr.strip} end ${nr.near.end}.`,
+    `<b>Average</b> distance from the nearer middle stump, along the whole rope: ${rng('avg')}. Furthest point: ${mYd(hi('far').far)}.`,
+    `<b>Closer than ${ydTxt(R)}</b> to the nearer middle stump: ${pct}.`];
+  if (rows.length < r.rows.length) lines.push(`Strips ${r.rows.filter(x => !x.inside).map(x => x.strip).join(', ')} sit outside ${esc(r.b.name)}.`);
+  return { status, lines,
+    short: `${r.b.name}: straight ${ydR('straight')}, square ${ydR('square')}, nearest ${Math.round(nr.near.d / YD)} yd`,
+    text: `Straight ${rng('straight')}. Square ${rng('square')}. Nearest point ${mYd(nr.near.d)} (strip ${nr.strip}). Average ${rng('avg')}.` };
+}
 function segDist(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy; let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }
 function ringDist(p, ring) { let m = Infinity; for (let i = 0; i < ring.length; i++) m = Math.min(m, segDist(p, ring[i], ring[(i + 1) % ring.length])); return m; }
 function inRing(p, ring) { let inside = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if (((yi > p[1]) !== (yj > p[1])) && (p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi)) inside = !inside; } return inside; }
@@ -509,7 +593,7 @@ function intersects(A, B) { try { return PC.intersection(A, B).length > 0; } cat
 
 /* ================= compliance checks ================= */
 function computeChecks(opt = state.options[state.current]) {
-  const res = { items: [], tables: [], conflicts: new Set(), empty: true, noHard: false, noLimit: true };
+  const res = { items: [], tables: [], ropes: [], conflicts: new Set(), empty: true, noHard: false, noLimit: true, unmeasured: false };
   if (!state.origin) return res;
   const list = opt.shapes.filter(s => !s.hidden);
   const hard = list.filter(s => s.role === 'hard' && s.kind !== 'square');
@@ -521,6 +605,9 @@ function computeChecks(opt = state.options[state.current]) {
 
   for (const sq of squares) {
     res.empty = false;
+    const rope = ropeFor(sq, list);
+    if (rope) res.ropes.push(measureRope(sq, rope));
+    else if (list.some(x => x.kind !== 'square')) res.unmeasured = true;
     const R = sq.bnd.R, m = sq.bnd.margin || 0;
     const origins = stumpsWorld(sq).map(o => ({ strip: o.strip,
       pts: sq.bnd.from === 'centre' ? [{ p: o.c, end: 'pitch centre' }] : [{ p: o.a, end: 'end A' }, { p: o.b, end: 'end B' }] }));
@@ -635,6 +722,23 @@ function shapeSpec(s, ctx) {
         const S = s.bnd.S, x0 = W / 2 - s.sw / 2;
         for (const k of [1, -1]) ex.push({ t: 'line', pane: 'decor', pts: [f([k * x0, 0]), f([k * (x0 + S), 0])], style: { color: '#ffffff', weight: 1.5, dashArray: '6 5', opacity: 0.9 } });
         if (ctx.labels) placeLabel(ex, s, 'square', f([x0 + S * 0.72, 0]), { text: `Square ${f2(S)} m (${ydTxt(S)})`, sub: 'from the pitch centre', cls: 'ring' });
+      }
+    }
+    const rope = s.bnd.mStrip ? ropeFor(s) : null;
+    if (rope) {
+      // Dimension lines from one strip to the drawn boundary: straight, square and the nearest point.
+      const row = measureRope(s, rope).rows[s.bnd.mStrip - 1];
+      if (row && row.inside) {
+        const dim = (h, key, name, color, at = 0.62) => {
+          if (!h.q) return;
+          ex.push({ t: 'line', pane: 'decor', pts: [h.p, h.q], style: { color, weight: 2, opacity: 0.95 } });
+          ex.push({ t: 'dot', pane: 'decor', p: h.q, r: 3.5, style: { color: '#111', weight: 1, fillColor: color, fillOpacity: 1 } });
+          const d = Math.hypot(h.q[0] - h.p[0], h.q[1] - h.p[1]);
+          if (ctx.labels) placeLabel(ex, s, key, [h.p[0] + (h.q[0] - h.p[0]) * at, h.p[1] + (h.q[1] - h.p[1]) * at], { text: `${name} ${fmtM(d)}`, sub: ydTxt(d), cls: 'ring' });
+        };
+        row.st.forEach((h, i) => dim(h, 'mst' + i, 'Straight', '#ffd166'));
+        row.sqr.forEach((h, i) => dim(h, 'msq' + i, 'Square', '#7bdff2'));
+        dim(row.near, 'mnear', `Nearest (strip ${row.strip})`, '#ff7b7b', 0.32);
       }
     }
     label = f([0, L / 2 + 4.5]); sub = `${s.n} strips · ${f2(W)} × ${f2(L)} m`;
@@ -1100,6 +1204,11 @@ function fieldsFor(s) {
     F.push({ chipsOnly: 'bnd.margin', chips: [['3 yd', MARGIN], ['5 yd', 5 * YD], ['None', 0]] });
     F.push({ k: 'bnd.from', label: s.bnd.sqOn ? 'Measure the straight boundary from' : 'Measure from', type: 'select', opts: [['stump', 'Nearer middle stump'], ['centre', 'Centre of pitch']], cls: 'wide' });
     F.push({ k: 'bnd.max', label: 'Also show the 90 yd maximum', type: 'check', cls: 'wide' });
+    F.push({ head: 'Existing boundary' });
+    F.push({ k: 'bnd.ref', label: 'Measure a drawn boundary', type: 'select', cls: 'wide',
+      opts: [['', 'None'], ...ropeCandidates(s).map(x => [x.id, x.name])] });
+    if (s.bnd.ref) F.push({ k: 'bnd.mStrip', label: 'Draw its measurements on the map for', type: 'select', cls: 'wide',
+      opts: [['0', 'No strip'], ...Array.from({ length: s.n }, (_, i) => [String(i + 1), `Strip ${i + 1}`])] });
   } else {
     F.push({ k: 'offset', label: 'Offset ring (m)', type: 'num', step: 0.01, min: 0, cls: 'wide', chips: [['None', 0], ['3 yd safety margin', MARGIN]] });
   }
@@ -1113,7 +1222,7 @@ function fieldHTML(fd) {
   const id = 'p-' + fd.k.replace('.', '-'), cls = 'f ' + (fd.cls || '');
   let h;
   if (fd.type === 'check') h = `<label class="${cls} chk" for="${id}"><input type="checkbox" id="${id}" data-k="${fd.k}" ${fd.on ? `data-on="${fd.on}"` : ''}><span>${fd.label}</span></label>`;
-  else if (fd.type === 'select') h = `<label class="${cls}" for="${id}"><span>${fd.label}</span><select id="${id}" data-k="${fd.k}">${fd.opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>`;
+  else if (fd.type === 'select') h = `<label class="${cls}" for="${id}"><span>${fd.label}</span><select id="${id}" data-k="${fd.k}">${fd.opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`;
   else if (fd.type === 'color') h = `<label class="${cls}" for="${id}"><span>${fd.label}</span><input type="color" id="${id}" data-k="${fd.k}"></label>`;
   else if (fd.type === 'text') h = `<label class="${cls}" for="${id}"><span>${fd.label}</span><input type="text" id="${id}" data-k="${fd.k}"></label>`;
   else h = `<label class="${cls}" for="${id}"><span>${fd.label}</span><input type="number" id="${id}" data-k="${fd.k}" data-num step="${fd.step}" ${fd.min != null ? `min="${fd.min}"` : ''} inputmode="decimal"></label>`;
@@ -1122,7 +1231,8 @@ function fieldHTML(fd) {
 let propsKey = '';
 function renderProps() {
   const box = $('#props'), ss = selected();
-  const key = ss.length === 1 ? ss[0].id + ':' + ss[0].kind + (ss[0].kind === 'square' ? ':' + !!ss[0].bnd.sqOn : '') : 'n' + ss.length;
+  const sqKey = s => [!!s.bnd.sqOn, s.n, !!s.bnd.ref, ropeCandidates(s).map(x => x.id + x.name).join('|')].join(':');
+  const key = ss.length === 1 ? ss[0].id + ':' + ss[0].kind + (ss[0].kind === 'square' ? ':' + sqKey(ss[0]) : '') : 'n' + ss.length;
   if (key !== propsKey) {
     propsKey = key;
     if (!ss.length) box.innerHTML = `<p class="muted" style="grid-column:1/-1">Nothing selected. Click a shape on the map, or add one above.</p>`;
@@ -1160,7 +1270,8 @@ function sanitize(s) {
   s.rot = norm(+s.rot || 0);
   if (s.kind === 'rect') { s.w = Math.max(0.2, s.w); s.h = Math.max(0.2, s.h); }
   if (s.kind === 'circle') s.r = Math.max(0.2, s.r);
-  if (s.kind === 'square') { s.n = Math.max(1, Math.min(40, Math.round(s.n))); s.sw = Math.max(0.5, s.sw); s.pitch = Math.max(5, s.pitch); s.ends = Math.max(0, s.ends); s.bnd.R = Math.max(1, s.bnd.R); s.bnd.margin = Math.max(0, s.bnd.margin); s.bnd.sqOn = !!s.bnd.sqOn; s.bnd.S = Math.max(1, +s.bnd.S || YD50); }
+  if (s.kind === 'square') { s.n = Math.max(1, Math.min(40, Math.round(s.n))); s.sw = Math.max(0.5, s.sw); s.pitch = Math.max(5, s.pitch); s.ends = Math.max(0, s.ends); s.bnd.R = Math.max(1, s.bnd.R); s.bnd.margin = Math.max(0, s.bnd.margin); s.bnd.sqOn = !!s.bnd.sqOn; s.bnd.S = Math.max(1, +s.bnd.S || YD50);
+    s.bnd.ref = typeof s.bnd.ref === 'string' ? s.bnd.ref : ''; s.bnd.mStrip = s.bnd.ref ? Math.max(0, Math.min(s.n, Math.round(+s.bnd.mStrip || 0))) : 0; }
   s.offset = Math.max(0, +s.offset || 0);
   if (s.labOff && (typeof s.labOff !== 'object' || Array.isArray(s.labOff))) delete s.labOff;
   if (!/^#[0-9a-f]{6}$/i.test(s.color || '')) s.color = '#4cc9f0';
@@ -1186,6 +1297,18 @@ function renderChecks() {
       `<tr class="${r.avail >= YD50 ? 'ok' : r.avail >= YD45 ? 'warn' : 'fail'}"><td>${r.strip}</td><td class="num">${fmtM(r.avail)} <span>${ydTxt(r.avail)}</span></td><td>${esc(r.by)}</td></tr>`).join('')}</tbody></table>
       <p class="sub">Distance from ${from} to the nearest hard object${c.noLimit ? '' : ' or field edge'}, less the ${f2(t.m)} m safety margin. Green meets 50 yd, amber meets 45 yd only, red is under 45 yd.${c.noLimit ? ' To include fences, hedges and roads, draw the usable field edge as a polygon and set <b>Treat as: Usable field edge</b>.' : ''}</p>`;
   }
+  const dm = v => isFinite(v) ? `${(+v).toFixed(1)}<span>${Math.round(v / YD)} yd</span>` : '<span>–</span>';
+  for (const r of c.ropes) {
+    const su = ropeSummary(r), sq = r.sq, need = sq.bnd.sqOn ? `${ydTxt(sq.bnd.R)} straight and ${ydTxt(sq.bnd.S)} square` : `${ydTxt(sq.bnd.R)} from the nearer middle stump all the way round`;
+    const tip = (h, side) => h.map((x, i) => `${side[i]}: ${mYd(x.d)}`).join(', ');
+    h += `<table class="strips rope"><caption>${esc(r.b.name)}, measured from ${esc(sq.name)}</caption>
+      <thead><tr><th>Strip</th><th>Straight</th><th>Square</th><th>Nearest</th><th>Average</th><th>Furthest</th></tr></thead><tbody>${r.rows.map(x => x.inside
+        ? `<tr class="${x.status}"><td>${x.strip}</td><td class="num" title="${esc(tip(x.st, ['End A', 'End B']))}">${dm(x.straight)}</td><td class="num" title="${esc(tip(x.sqr, ['One side', 'Other side']))}">${dm(x.square)}</td><td class="num" title="From end ${x.near.end}">${dm(x.near.d)}</td><td class="num">${dm(x.avg)}</td><td class="num">${dm(x.far)}</td></tr>`
+        : `<tr class="fail"><td>${x.strip}</td><td colspan="5">Outside this boundary</td></tr>`).join('')}</tbody></table>
+      <p class="sub">Metres, with yards below. Straight and square show the shorter of the two ends or sides (hover for both). Nearest, average and furthest are from the nearer middle stump, with the average taken along the whole rope. Green meets ${need}, amber is up to 5 yd short, and red is more than 5 yd short.</p>
+      <ul class="rope-sum">${su.lines.map(l => `<li>${l}</li>`).join('')}</ul>`;
+  }
+  if (c.unmeasured && !c.ropes.length) h += `<p class="muted">To measure an existing boundary you've drawn, select the cricket square and choose it under <b>Existing boundary</b>.</p>`;
   box.innerHTML = h;
 }
 function kindLabel(s) { return ({ rect: () => `${f2(s.w)} × ${f2(s.h)} m`, circle: () => `r ${f2(s.r)} m`, poly: () => `${s.pts.length}-sided polygon`, square: () => `${s.n} strips`, union: () => `merged, ${s.children.length} parts` }[s.kind])() +(s.role !== 'none' && s.kind !== 'square' ? ` · ${{ hard: 'hard object', boundary: 'boundary', limit: 'field edge' }[s.role]}` : ''); }
@@ -1334,6 +1457,7 @@ function exportPNG() {
   const opt = state.options[state.current];
   const lines = lastChecks.items.slice(0, 6).map(it => [it.status, `${it.title}: ${it.text}`]);
   for (const t of lastChecks.tables) { const su = stripSummary(t); lines.push([su.status, `${t.sq.name}: ${su.short}`]); }
+  for (const r of lastChecks.ropes) { const su = ropeSummary(r); lines.push([su.status, su.short]); }
   c.font = '12px "IBM Plex Sans", sans-serif';
   const bw = Math.min(W - 24, Math.max(330, ...lines.map(([, t]) => c.measureText(t).width + 40)));
   const bh = 74 + lines.length * 17;
@@ -1619,7 +1743,8 @@ for (const [id, k] of [['#prosTxt', 'pros'], ['#consTxt', 'cons']]) {
 function optionSummary(op) {
   const c = computeChecks(op), n = { fail: 0, warn: 0, ok: 0 };
   c.items.forEach(i => n[i.status]++);
-  const strips = c.tables.map(t => ({ name: t.sq.name, text: stripSummary(t).text }));
+  const strips = [...c.tables.map(t => ({ name: t.sq.name, text: stripSummary(t).text })),
+    ...c.ropes.map(r => ({ name: `${r.b.name} (measured)`, text: ropeSummary(r).text }))];
   return { c, n, strips, issues: c.items.filter(x => x.status !== 'ok') };
 }
 // One-line summary of a square's strip table, for the PNG title block and the comparison table.
@@ -1737,7 +1862,7 @@ async function adoptShared() {
   const shared = state, mine = loadLocal();
   const target = mine || { origin: null, options: [], current: 0, basemap: shared.basemap, plan: null };
   if (!target.origin || !target.options.some(o => o.shapes.length)) target.origin = shared.origin;
-  const added = shared.options.map(o => ({ id: uid(), name: o.name + ' (shared)', pros: o.pros.slice(), cons: o.cons.slice(), shapes: o.shapes.map(s => { const c = clone(s); c.id = uid(); moveToOrigin(c, shared.origin, target.origin); return c; }) }));
+  const added = shared.options.map(o => ({ id: uid(), name: o.name + ' (shared)', pros: o.pros.slice(), cons: o.cons.slice(), shapes: reIdShapes(o.shapes.map(s => { const c = clone(s); moveToOrigin(c, shared.origin, target.origin); return c; })) }));
   target.options = target.options.filter(o => o.shapes.length || target.options.length > 1).concat(added);
   if (!target.options.length) target.options = added;
   target.current = target.options.indexOf(added[0]);
@@ -1827,7 +1952,7 @@ function commitRename() { const inp = $('#optRename'); if (!inp) return; const i
 $('#opts').addEventListener('keydown', e => { if (e.target.id === 'optRename') { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') { renamingOpt = -1; renderOpts(); } } });
 $('#opts').addEventListener('focusout', e => { if (e.target.id === 'optRename' && !e.relatedTarget?.closest?.('[data-act=renOk]')) commitRename(); });
 const nextName = () => { for (let i = 0; i < 26; i++) { const n = 'Option ' + String.fromCharCode(65 + i); if (!state.options.some(o => o.name === n)) return n; } return 'Option ' + (state.options.length + 1); };
-$('#optDup').addEventListener('click', () => { act(() => { const o = clone(state.options[state.current]); o.id = uid(); o.name = nextName(); o.shapes.forEach(s => s.id = uid()); state.options.push(o); state.current = state.options.length - 1; sel.clear(); }); toast(`Created ${state.options[state.current].name} as a copy. Changes here won't affect the original.`); });
+$('#optDup').addEventListener('click', () => { act(() => { const o = clone(state.options[state.current]); o.id = uid(); o.name = nextName(); reIdShapes(o.shapes); state.options.push(o); state.current = state.options.length - 1; sel.clear(); }); toast(`Created ${state.options[state.current].name} as a copy. Changes here won't affect the original.`); });
 $('#optNew').addEventListener('click', () => act(() => { state.options.push({ id: uid(), name: nextName(), shapes: [] }); state.current = state.options.length - 1; sel.clear(); }));
 $('#saveBtn').addEventListener('click', saveProject);
 $('#openBtn').addEventListener('click', () => $('#openFile').click());
