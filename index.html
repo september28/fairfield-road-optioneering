@@ -144,7 +144,7 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
 #map.drawing,#map.drawing.leaflet-grab{cursor:crosshair}
 #map.drawing .leaflet-bodies-pane path{pointer-events:none!important}
 .leaflet-bodies-pane path.leaflet-interactive{cursor:move}
-.lbl span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;color:#fff;font:600 12px var(--f-ui);text-align:center;text-shadow:0 0 3px #000,0 0 2px #000,0 0 1px #000;pointer-events:none}
+.lbl span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;color:#fff;font:600 12px var(--f-ui);text-align:center;text-shadow:0 0 3px #000,0 0 2px #000,0 0 1px #000,0 0 1px #000;pointer-events:none}
 .lbl small{display:block;font:500 10.5px var(--f-num)}
 .lbl.tiny span{font:500 10px var(--f-num)}
 .lbl.drag span{pointer-events:auto;cursor:grab;padding:2px 4px;border-radius:4px}
@@ -479,10 +479,11 @@ function ovalRing(cx, a, b, m, n = 144) {
 // The required boundary (plus m metres): circles round each origin, or straight-and-square ovals.
 function reqBoundaryLocal(s, m = 0) {
   if (!s.bnd.sqOn) return boundaryLocal(s, s.bnd.R + m);
-  return memoize(`q${s.n},${s.sw},${s.pitch},${s.bnd.R},${s.bnd.from},${s.bnd.S},${m}`, () => {
-    const a = (s.bnd.from === 'centre' ? 0 : s.pitch / 2) + s.bnd.R;
-    return unionAll(stumpsLocal(s).map(o => [[ovalRing(o.c[0], a, s.bnd.S, m)]]));
-  });
+  const a = (s.bnd.from === 'centre' ? 0 : s.pitch / 2) + s.bnd.R;
+  // Rectangle: straight distance beyond the end stumps, square distance beyond the outermost strips.
+  if (s.bnd.sqShape !== 'oval') { const hw = s.n * s.sw / 2 - s.sw / 2 + s.bnd.S; return [[roundRect(2 * hw, 2 * a, m)]]; }
+  return memoize(`q${s.n},${s.sw},${s.pitch},${s.bnd.R},${s.bnd.from},${s.bnd.S},${m}`, () =>
+    unionAll(stumpsLocal(s).map(o => [[ovalRing(o.c[0], a, s.bnd.S, m)]])));
 }
 
 // measurement helpers
@@ -705,10 +706,10 @@ function shapeSpec(s, ctx) {
         ex.push({ t: 'line', pane: 'decor', pts: [f([p[0] - 1.32, p[1]]), f([p[0] + 1.32, p[1]])], style: { color: '#ffffff', weight: 1.5 } });
         ex.push({ t: 'dot', pane: 'decor', p: f(p), r: 2.6, style: { color: '#111', weight: 1, fillColor: '#ffffff', fillOpacity: 1 } });
       }
-      ex.push({ t: 'label', p: f([o.a[0], -L / 2 - 1.8]), text: String(o.strip + 1), cls: 'tiny' });
+      ex.push({ t: 'label', p: f([o.a[0], -L / 2 - 1.8]), text: String(o.strip + 1), cls: 'tiny', color: labelInk(col) });
     }
-    ex.push({ t: 'label', p: f([W / 2 + 2.2, -s.pitch / 2]), text: 'A', cls: 'tiny' });
-    ex.push({ t: 'label', p: f([W / 2 + 2.2, s.pitch / 2]), text: 'B', cls: 'tiny' });
+    ex.push({ t: 'label', p: f([W / 2 + 2.2, -s.pitch / 2]), text: 'A', cls: 'tiny', color: labelInk(col) });
+    ex.push({ t: 'label', p: f([W / 2 + 2.2, s.pitch / 2]), text: 'B', cls: 'tiny', color: labelInk(col) });
     if (s.bnd.on) {
       const R = s.bnd.R, m = s.bnd.margin || 0;
       ex.push({ t: 'poly', pane: 'zones', mp: mapMP(reqBoundaryLocal(s, 0), f), style: { color: '#ffffff', weight: 2.2, fillColor: '#ffffff', fillOpacity: 0.05 } });
@@ -734,7 +735,7 @@ function shapeSpec(s, ctx) {
           ex.push({ t: 'line', pane: 'decor', pts: [h.p, h.q], style: { color, weight: 2, opacity: 0.95 } });
           ex.push({ t: 'dot', pane: 'decor', p: h.q, r: 3.5, style: { color: '#111', weight: 1, fillColor: color, fillOpacity: 1 } });
           const d = Math.hypot(h.q[0] - h.p[0], h.q[1] - h.p[1]);
-          if (ctx.labels) placeLabel(ex, s, key, [h.p[0] + (h.q[0] - h.p[0]) * at, h.p[1] + (h.q[1] - h.p[1]) * at], { text: `${name} ${fmtM(d)}`, sub: ydTxt(d), cls: 'ring' });
+          if (ctx.labels) placeLabel(ex, s, key, [h.p[0] + (h.q[0] - h.p[0]) * at, h.p[1] + (h.q[1] - h.p[1]) * at], { text: `${name} ${fmtM(d)}`, sub: ydTxt(d), cls: 'ring', color });
         };
         row.st.forEach((h, i) => dim(h, 'mst' + i, 'Straight', '#ffd166'));
         row.sqr.forEach((h, i) => dim(h, 'msq' + i, 'Square', '#7bdff2'));
@@ -756,14 +757,23 @@ function shapeSpec(s, ctx) {
 }
 // A label sits at its default spot plus any offset the user dragged it by. The offset is kept in the
 // shape's own frame, so the label travels and turns with the shape. Far-moved labels get a leader line.
+// Label text takes its layer's colour. Dark colours are lifted towards white so they stay readable on the photo.
+function labelInk(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return '#ffffff';
+  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const lum = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+  if (lum >= 0.45) return hex.toLowerCase();
+  const t = Math.min(0.7, (0.45 - lum) / 0.45 + 0.15);
+  return '#' + c.map(v => Math.round(v + (255 - v) * t).toString(16).padStart(2, '0')).join('');
+}
 function placeLabel(ex, s, key, base, props) {
-  const off = s.labOff && s.labOff[key];
+  const off = s.labOff && s.labOff[key], color = props.color || labelInk(s.color);
   let p = base;
   if (off) {
     const v = rot(off, s.rot || 0); p = [base[0] + v[0], base[1] + v[1]];
-    if (Math.hypot(off[0], off[1]) > 4) ex.push({ t: 'line', pane: 'decor', pts: [base, p], style: { color: '#ffffff', weight: 1, opacity: 0.75, dashArray: '2 3' } });
+    if (Math.hypot(off[0], off[1]) > 4) ex.push({ t: 'line', pane: 'decor', pts: [base, p], style: { color, weight: 1, opacity: 0.85, dashArray: '2 3' } });
   }
-  ex.push(Object.assign({ t: 'label', p, drag: { id: s.id, key, base } }, props));
+  ex.push(Object.assign({ t: 'label', p, drag: { id: s.id, key, base } }, props, { color }));
 }
 function padelDetail(s, f, ex) {
   const wall = 0.581, iw = s.w - 2 * wall, ih = s.h - 2 * wall;
@@ -775,10 +785,10 @@ function padelDetail(s, f, ex) {
     line(rectRing(frameW, frameH, cx, 0), { color: '#ffffff', weight: 1, opacity: 0.6, dashArray: '3 3' });
     line(rectRing(10, 20, cx, 0), { color: '#ffffff', weight: 1.6 });
     ex.push({ t: 'line', pane: 'decor', pts: [f([cx - 5, 0]), f([cx + 5, 0])], style: { color: '#ffffff', weight: 1, opacity: 0.8 } });
-    ex.push({ t: 'label', p: f([cx, 5]), text: `Court ${i + 1}`, cls: 'tiny' });
+    ex.push({ t: 'label', p: f([cx, 5]), text: `Court ${i + 1}`, cls: 'tiny', color: labelInk(s.color) });
   });
   const entX = (x0 + 2 * frameW + 2.0 + iw / 2) / 2;
-  ex.push({ t: 'label', p: f([entX, 0]), text: 'Entrance', cls: 'tiny' });
+  ex.push({ t: 'label', p: f([entX, 0]), text: 'Entrance', cls: 'tiny', color: labelInk(s.color) });
 }
 
 /* ================= map ================= */
@@ -806,7 +816,7 @@ function addPrim(g, e) {
   else if (e.t === 'label') {
     const movable = !!e.drag && mode === 'select' && !viewer;
     const mk = L.marker(toLL(e.p), { pane: 'labels', interactive: movable, draggable: movable, keyboard: false,
-      icon: L.divIcon({ className: 'lbl ' + (e.cls || '') + (movable ? ' drag' : ''), html: `<span${movable ? ' title="Drag to move this label. Double-click to put it back."' : ''}>${esc(e.text)}${e.sub ? `<small>${esc(e.sub)}</small>` : ''}</span>`, iconSize: [0, 0] }) }).addTo(g);
+      icon: L.divIcon({ className: 'lbl ' + (e.cls || '') + (movable ? ' drag' : ''), html: `<span${/^#[0-9a-f]{6}$/i.test(e.color || '') ? ` style="color:${e.color}"` : ''}${movable ? ' title="Drag to move this label. Double-click to put it back."' : ''}>${esc(e.text)}${e.sub ? `<small>${esc(e.sub)}</small>` : ''}</span>`, iconSize: [0, 0] }) }).addTo(g);
     if (movable) {
       const { id, key, base } = e.drag;
       mk.on('dragstart', () => { drag = { type: 'label', pre: serialize() }; });
@@ -1116,7 +1126,7 @@ function newShape(kind, name, color, extra) {
 function addShape(s, select = true) { shapes().push(s); if (select) { sel.clear(); sel.add(s.id); } return s; }
 const PRESETS = {
   padel: () => newShape('rect', 'Padel building', '#ffb703', { w: 31.582, h: 26.092, role: 'hard', detail: 'padel' }),
-  square: () => newShape('square', 'Cricket square', '#9ad36a', { n: 8, sw: 3.05, pitch: 20.12, ends: 2.5, bnd: { on: true, R: YD50, from: 'stump', margin: MARGIN, max: false, sqOn: true, S: YD50 } }),
+  square: () => newShape('square', 'Cricket square', '#9ad36a', { n: 8, sw: 3.05, pitch: 20.12, ends: 2.5, bnd: { on: true, R: YD50, from: 'stump', margin: MARGIN, max: false, sqOn: true, S: YD50, sqShape: 'rect' } }),
   c45: () => newShape('circle', 'Circle 45 yd', '#4cc9f0', { r: YD45 }),
   c50: () => newShape('circle', 'Circle 50 yd', '#4cc9f0', { r: YD50 }),
 };
@@ -1199,6 +1209,8 @@ function fieldsFor(s) {
     if (s.bnd.sqOn) {
       F.push({ k: 'bnd.S', label: 'Square boundary, from the pitch centre (m)', type: 'num', step: 0.01, min: 1, cls: 'wide' });
       F.push({ chipsOnly: 'bnd.S', chips: [['55 yd', 55 * YD], ['50 yd', YD50], ['45 yd', YD45], ['40 yd', 40 * YD], ['35 m', 35]] });
+      F.push({ k: 'bnd.sqShape', label: 'Draw the boundary as', type: 'select', cls: 'wide',
+        opts: [['rect', 'Rectangle (straight × square)'], ['oval', 'Oval (eases between them)']] });
     }
     F.push({ k: 'bnd.margin', label: 'Safety margin beyond the boundary (m)', type: 'num', step: 0.01, min: 0, cls: 'wide' });
     F.push({ chipsOnly: 'bnd.margin', chips: [['3 yd', MARGIN], ['5 yd', 5 * YD], ['None', 0]] });
@@ -1270,7 +1282,7 @@ function sanitize(s) {
   s.rot = norm(+s.rot || 0);
   if (s.kind === 'rect') { s.w = Math.max(0.2, s.w); s.h = Math.max(0.2, s.h); }
   if (s.kind === 'circle') s.r = Math.max(0.2, s.r);
-  if (s.kind === 'square') { s.n = Math.max(1, Math.min(40, Math.round(s.n))); s.sw = Math.max(0.5, s.sw); s.pitch = Math.max(5, s.pitch); s.ends = Math.max(0, s.ends); s.bnd.R = Math.max(1, s.bnd.R); s.bnd.margin = Math.max(0, s.bnd.margin); s.bnd.sqOn = !!s.bnd.sqOn; s.bnd.S = Math.max(1, +s.bnd.S || YD50);
+  if (s.kind === 'square') { s.n = Math.max(1, Math.min(40, Math.round(s.n))); s.sw = Math.max(0.5, s.sw); s.pitch = Math.max(5, s.pitch); s.ends = Math.max(0, s.ends); s.bnd.R = Math.max(1, s.bnd.R); s.bnd.margin = Math.max(0, s.bnd.margin); s.bnd.sqOn = !!s.bnd.sqOn; s.bnd.S = Math.max(1, +s.bnd.S || YD50); s.bnd.sqShape = s.bnd.sqShape === 'oval' ? 'oval' : 'rect';
     s.bnd.ref = typeof s.bnd.ref === 'string' ? s.bnd.ref : ''; s.bnd.mStrip = s.bnd.ref ? Math.max(0, Math.min(s.n, Math.round(+s.bnd.mStrip || 0))) : 0; }
   s.offset = Math.max(0, +s.offset || 0);
   if (s.labOff && (typeof s.labOff !== 'object' || Array.isArray(s.labOff))) delete s.labOff;
@@ -1416,7 +1428,7 @@ function cvPrim(c, e, P) {
     const lines = [[e.text, tiny ? '500 10px "IBM Plex Mono", monospace' : '600 12px "IBM Plex Sans", sans-serif']];
     if (e.sub) lines.push([e.sub, '500 10.5px "IBM Plex Mono", monospace']);
     const y0 = y - (lines.length - 1) * 7;
-    lines.forEach(([t, font], i) => { c.font = font; c.lineWidth = 3.5; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(t, x, y0 + i * 14); c.fillStyle = e.cls === 'measure' ? '#fffb8f' : e.cls === 'ring' ? '#fff6d6' : '#fff'; c.fillText(t, x, y0 + i * 14); });
+    lines.forEach(([t, font], i) => { c.font = font; c.lineWidth = 3.5; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(t, x, y0 + i * 14); c.fillStyle = /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color : e.cls === 'measure' ? '#fffb8f' : e.cls === 'ring' ? '#fff6d6' : '#fff'; c.fillText(t, x, y0 + i * 14); });
   }
   c.globalAlpha = 1; c.setLineDash([]);
 }
