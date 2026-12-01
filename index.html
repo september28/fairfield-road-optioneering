@@ -334,7 +334,8 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
         <dt>Arrows</dt><dd>Nudge 0.25 m (Shift: 2 m)</dd>
         <dt>[ ]</dt><dd>Rotate 1° (Shift: 15°)</dd>
         <dt>Shift + drag handle</dt><dd>Snap rotation to 5°</dd>
-        <dt>Ctrl+C / Ctrl+V</dt><dd>Copy, then paste at the cursor</dd>
+        <dt>Ctrl+C / Ctrl+V</dt><dd>Copy, then paste in exactly the same place (works across options)</dd>
+        <dt>Ctrl+Shift+V</dt><dd>Paste at the cursor</dd>
         <dt>Ctrl+D</dt><dd>Copy in place, offset 6 m</dd>
         <dt>Ctrl+G</dt><dd>Merge selected (Shift to unmerge)</dd>
         <dt>Ctrl+Z / Ctrl+Y</dt><dd>Undo, redo</dd>
@@ -1153,13 +1154,20 @@ function duplicate(offset = [6, -6]) {
   act(() => { sel.clear(); for (const s of ss) { const c = clone(s); c.id = uid(); c.name = s.name + ' copy'; c.x += offset[0]; c.y += offset[1]; c.locked = false; shapes().push(c); sel.add(c.id); } });
   toast(`Copied ${ss.length} shape${ss.length > 1 ? 's' : ''}. Drag to place.`);
 }
-function copySel() { const ss = selected(); if (!ss.length) return; clipboard = clone(ss); toast(`Copied ${ss.length}. Press Ctrl+V to paste at the cursor.`); }
-function paste() {
+function copySel() { const ss = selected(); if (!ss.length) return; clipboard = clone(ss); toast(`Copied ${ss.length}. Ctrl+V pastes in exactly the same place (switch option first to copy it across). Ctrl+Shift+V pastes at the cursor.`); }
+// Paste in exactly the same place by default, so a shape copied into another option lines up with the original.
+function paste(atCursor = false) {
   if (!clipboard || !clipboard.length) return;
-  const bb = bboxMP(clipboard.flatMap(worldGeom));
-  let dx = 6, dy = -6;
-  if (lastMouse && map.getBounds().contains(lastMouse)) { const p = toXY(lastMouse); dx = p[0] - bb.cx; dy = p[1] - bb.cy; }
-  act(() => { sel.clear(); for (const s of clipboard) { const c = clone(s); c.id = uid(); c.x += dx; c.y += dy; c.locked = false; shapes().push(c); sel.add(c.id); } });
+  let dx = 0, dy = 0;
+  if (atCursor && lastMouse && map.getBounds().contains(lastMouse)) {
+    const bb = bboxMP(clipboard.flatMap(worldGeom)), p = toXY(lastMouse); dx = p[0] - bb.cx; dy = p[1] - bb.cy;
+  }
+  // New ids; a link to a pasted shape follows the copy, a link to a shape in this option is kept, any other is cleared.
+  const here = new Set(shapes().map(s => s.id)), copies = clipboard.map(clone), ids = new Map();
+  copies.forEach(c => { const n = uid(); ids.set(c.id, n); c.id = n; c.x += dx; c.y += dy; c.locked = false; });
+  copies.forEach(c => { if (c.bnd && c.bnd.ref) c.bnd.ref = ids.get(c.bnd.ref) || (here.has(c.bnd.ref) ? c.bnd.ref : ''); });
+  act(() => { sel.clear(); for (const c of copies) { shapes().push(c); sel.add(c.id); } });
+  toast(`Pasted ${copies.length} shape${copies.length > 1 ? 's' : ''} ${dx || dy ? 'at the cursor' : 'in exactly the same place'}.`);
 }
 function deleteSel() {
   const ss = selected(); if (!ss.length) return;
@@ -2136,7 +2144,7 @@ document.addEventListener('keydown', e => {
   const k = e.key, lk = k.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (viewer) { if (k === 'Escape' && sel.size) { sel.clear(); refresh(); } return; }
   if (ctrl) {
-    const fn = { z: () => e.shiftKey ? redo() : undo(), y: redo, d: () => duplicate(), c: copySel, v: paste, g: () => e.shiftKey ? unmerge() : merge(),
+    const fn = { z: () => e.shiftKey ? redo() : undo(), y: redo, d: () => duplicate(), c: copySel, v: () => paste(e.shiftKey), g: () => e.shiftKey ? unmerge() : merge(),
       a: () => { shapes().filter(s => !s.hidden).forEach(s => sel.add(s.id)); refresh(); } }[lk];
     if (fn) { e.preventDefault(); fn(); }
     return;
