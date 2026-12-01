@@ -79,6 +79,10 @@ table.mx .item b{font-weight:600}
 .plan-img.editable{pointer-events:auto;cursor:move}
 .plan-credit{background:rgba(255,255,255,.92);color:#16231a;font:11px/1.35 var(--f-ui);padding:2px 8px;border-radius:4px;max-width:min(60vw,520px);box-shadow:0 1px 3px rgba(0,0,0,.35);text-align:right}
 body:not(.viewer) .viewer-only{display:none!important}
+/* shared view: the options and their pros and cons come straight after the banner */
+body.viewer #side>.brand{order:-3}
+body.viewer #viewerBanner{order:-2}
+body.viewer #side>.v-first{order:-1}
 input[type=range]{width:100%;accent-color:var(--accent)}
 .h-rot.plan{border-color:#ff9f1c}
 .planname{font-size:12.5px;font-family:var(--f-num);color:var(--muted);overflow-wrap:anywhere}
@@ -271,7 +275,7 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
     <ul id="layers" class="list"></ul>
   </section>
 
-  <section>
+  <section class="v-first">
     <h2>Options</h2>
     <ul id="opts" class="list"></ul>
     <div class="row edit-only">
@@ -281,7 +285,7 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
     <button id="compareBtn" class="primary" style="text-align:center">Compare options</button>
   </section>
 
-  <section>
+  <section class="v-first">
     <h2>Pros and cons <span id="apprName" class="count"></span></h2>
     <div class="edit-only" style="display:flex;flex-direction:column;gap:8px">
       <label class="f" for="prosTxt"><span>Pros, one per line</span><textarea id="prosTxt" rows="4" placeholder="e.g. Next to the clubhouse, so changing rooms are shared"></textarea></label>
