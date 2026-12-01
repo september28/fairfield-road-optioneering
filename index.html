@@ -77,6 +77,8 @@ table.mx .item b{font-weight:600}
 .tools{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .plan-img{position:absolute;left:0;top:0;max-width:none!important;max-height:none!important;transform-origin:50% 50%;pointer-events:none;user-select:none;-webkit-user-drag:none}
 .plan-img.editable{pointer-events:auto;cursor:move}
+.plan-credit{background:rgba(255,255,255,.92);color:#16231a;font:11px/1.35 var(--f-ui);padding:2px 8px;border-radius:4px;max-width:min(60vw,520px);box-shadow:0 1px 3px rgba(0,0,0,.35);text-align:right}
+body:not(.viewer) .viewer-only{display:none!important}
 input[type=range]{width:100%;accent-color:var(--accent)}
 .h-rot.plan{border-color:#ff9f1c}
 .planname{font-size:12.5px;font-family:var(--f-num);color:var(--muted);overflow-wrap:anywhere}
@@ -216,6 +218,7 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
     </div>
     <div id="planCtl" class="props" hidden>
       <div class="planname wide" id="planName" style="grid-column:1/-1"></div>
+      <label class="f wide" for="planCredit" style="grid-column:1/-1"><span>Credit shown with the plan (on the map, in PNGs and in share links)</span><input id="planCredit" type="text" maxlength="200"></label>
       <label class="f wide" for="planOpacity"><span>Opacity</span><input id="planOpacity" type="range" min="0.1" max="1" step="0.05"></label>
       <label class="f chk" for="planVis" style="grid-column:span 1"><input id="planVis" type="checkbox"> <span>Show</span></label>
       <label class="f chk" for="planBlend" style="grid-column:span 2"><input id="planBlend" type="checkbox"> <span>Let the photo show through white</span></label>
@@ -232,6 +235,15 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
       <button id="planReload" class="wide" style="grid-column:1/-1;text-align:center">Replace with another PDF</button>
     </div>
     <input id="planFile" type="file" accept="application/pdf,.pdf" hidden>
+  </section>
+
+  <section id="vPlan" class="viewer-only" hidden>
+    <h2>Architect's plan</h2>
+    <p id="vPlanCredit" class="hint"></p>
+    <div class="props">
+      <label class="f wide" for="vPlanOpacity"><span>Opacity</span><input id="vPlanOpacity" type="range" min="0.1" max="1" step="0.05"></label>
+      <label class="f chk" for="vPlanVis"><input id="vPlanVis" type="checkbox"> <span>Show</span></label>
+    </div>
   </section>
 
   <section class="edit-only">
@@ -280,7 +292,8 @@ footer{padding:12px 16px 20px;font-size:12px;color:var(--muted)}
 
   <section class="edit-only">
     <h2>Share with others</h2>
-    <p class="hint">Make a link that opens this layout read-only on the live site, with the aerial photo, boundary rings and checks. The layout is saved online under a short code, so the link stays short and never changes: after edits, share a new link. The architect's drawing is never included.</p>
+    <p class="hint">Make a link that opens this layout read-only on the live site, with the aerial photo, boundary rings and checks. The layout is saved online under a short code, so the link stays short and never changes: after edits, share a new link. The architect's plan is included only if you tick the box.</p>
+    <label id="sharePlanRow" class="f chk" for="sharePlan" hidden><input id="sharePlan" type="checkbox"> <span>Include the architect's plan, with its credit line</span></label>
     <div class="row">
       <button id="shareOpt" class="primary">Link to this option</button>
       <button id="shareAll">Link to all options</button>
@@ -1454,6 +1467,7 @@ function exportPNG() {
     c.drawImage(planImg, -po.w * m * ppm / 2, -po.h * m * ppm / 2, po.w * m * ppm, po.h * m * ppm);
     c.restore();
   }
+  const planShown = !!(po && po.visible && planSrc && planImg.complete && planImg.naturalWidth);
   const P = xy => { const pt = map.latLngToContainerPoint(toLL(xy)); return [pt.x, pt.y]; };
   const ctx = { conflicts: lastChecks.conflicts, sel: new Set(), labels: showLabels };
   const specs = shapes().filter(s => !s.hidden).map(s => [s, shapeSpec(s, ctx)]).sort((a, b) => areaMP(localGeom(b[0])) - areaMP(localGeom(a[0])));
@@ -1498,6 +1512,12 @@ function exportPNG() {
   const attr = currentBase.options.attribution;
   c.font = '10px "IBM Plex Sans", sans-serif'; c.textAlign = 'right'; const aw = c.measureText(attr).width;
   c.fillStyle = 'rgba(255,255,255,.85)'; c.fillRect(W - aw - 18, H - 18, aw + 12, 16); c.fillStyle = '#222'; c.fillText(attr, W - 12, H - 6);
+  // the architect's credit sits above the scale bar whenever their plan is in the picture
+  if (planShown) {
+    const ct = planCredit(po); c.font = '11px "IBM Plex Sans", sans-serif'; c.textAlign = 'left';
+    const cw = c.measureText(ct).width;
+    c.fillStyle = 'rgba(255,255,255,.93)'; c.fillRect(12, H - 82, cw + 16, 18); c.fillStyle = '#16231a'; c.fillText(ct, 20, H - 69);
+  }
   try {
     cv.toBlob(b => { if (b) download(b, `${slug(opt.name) || 'option'}-${new Date().toISOString().slice(0, 10)}.png`); else toast('Export failed.'); }, 'image/png');
   } catch (e) { toast('The imagery server blocked the export. Try another imagery source, or take a screenshot.'); }
@@ -1510,13 +1530,20 @@ const PT_M = 0.0254 / 72;                     // paper metres per PDF point
 let planSrc = null, planEdit = false, alignPts = [], traceHit = null;
 map.createPane('plan').style.zIndex = 250;     // above imagery, below shapes
 const planImg = new Image(); planImg.className = 'plan-img leaflet-zoom-hide'; planImg.alt = ''; planImg.draggable = false; planImg.hidden = true;
+planImg.crossOrigin = 'anonymous';             // shared plans come from the short-link service; keeps PNG export working
+planImg.addEventListener('error', () => { if (viewer && planSrc) toast('The architect’s plan in this link couldn’t be loaded. The rest of the layout is shown.'); });
 map.getPane('plan').appendChild(planImg);
+// The drawing stays its author's copyright: whenever it's on the map, its credit line is shown with it.
+const DEFAULT_CREDIT = 'Site plan © brp. Reproduced for club consultation only.';
+const planCredit = o => String((o && o.credit) || '').trim() || DEFAULT_CREDIT;
+const creditCtl = new (L.Control.extend({ options: { position: 'bottomright' }, onAdd() { const d = L.DomUtil.create('div', 'plan-credit'); d.hidden = true; return d; } }))().addTo(map);
 const planMpp = o => o.den * PT_M / o.rs;    // ground metres per image pixel
 function planToWorld(o, u, v) { const m = planMpp(o), q = rot([(u - o.w / 2) * m, (o.h / 2 - v) * m], o.rot); return [o.x + q[0], o.y + q[1]]; }
 function worldToPlan(o, p) { const m = planMpp(o), l = rot([p[0] - o.x, p[1] - o.y], -o.rot); return [l[0] / m + o.w / 2, o.h / 2 - l[1] / m]; }
 function renderPlan() {
-  const o = state && state.plan;
-  if (!o || !o.visible || !planSrc || !state.origin || !map._loaded) { planImg.hidden = true; return; }
+  const o = state && state.plan, cd = creditCtl.getContainer();
+  if (!o || !o.visible || !planSrc || !state.origin || !map._loaded) { planImg.hidden = true; cd.hidden = true; return; }
+  cd.textContent = planCredit(o); cd.hidden = false;
   if (planImg.dataset.id !== o.id) { planImg.src = planSrc; planImg.dataset.id = o.id; }
   const c = map.latLngToLayerPoint(toLL([o.x, o.y])), e = map.latLngToLayerPoint(toLL([o.x + 100, o.y]));
   const ppm = (e.x - c.x) / 100, m = planMpp(o);
@@ -1642,7 +1669,7 @@ async function processPdf(file, den) {
     polys.push({ c: '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join(''), pts: s.pts.map(q => P(q).map(v => +v.toFixed(1))) });
     if (polys.length > 4000) break;
   }
-  return { src, plan: { id: uid(), name: file.name, w, h, rs, den, x: 0, y: 0, rot: 0, opacity: 0.85, blend: true, visible: true, locked: false,
+  return { src, plan: { id: uid(), name: file.name, w, h, rs, den, x: 0, y: 0, rot: 0, opacity: 0.85, blend: true, visible: true, locked: false, credit: DEFAULT_CREDIT,
     red: red ? red.map(q => P(q).map(v => +v.toFixed(1))) : null, polys } };
 }
 
@@ -1704,11 +1731,15 @@ function applyAlign() {
 }
 function renderPlanPanel() {
   const o = state.plan;
+  const set = (id, v) => { const el = $(id); if (el !== document.activeElement) el.type === 'checkbox' ? el.checked = v : el.value = v; };
   $('#planEmpty').hidden = !!o; $('#planCtl').hidden = !o;
+  $('#sharePlanRow').hidden = !(o && planSrc);
+  $('#vPlan').hidden = !(viewer && o && planSrc);
+  if (viewer && o) { $('#vPlanCredit').textContent = planCredit(o); set('#vPlanOpacity', o.opacity); set('#vPlanVis', o.visible); }
   document.querySelector('[data-mode=trace]').disabled = !(o && planSrc && o.polys.length);
   if (!o) return;
   $('#planName').textContent = `${o.name}${planSrc ? '' : ' (image missing: load the PDF again)'}`;
-  const set = (id, v) => { const el = $(id); if (el !== document.activeElement) el.type === 'checkbox' ? el.checked = v : el.value = v; };
+  set('#planCredit', planCredit(o));
   set('#planOpacity', o.opacity); set('#planVis', o.visible); set('#planBlend', o.blend); set('#planLock', o.locked);
   set('#planX', +o.x.toFixed(2)); set('#planY', +o.y.toFixed(2)); set('#planRot', +o.rot.toFixed(2)); set('#planDen', +o.den.toFixed(1));
   $('#planMove').setAttribute('aria-pressed', String(planEdit)); $('#planMove').disabled = o.locked;
@@ -1722,7 +1753,7 @@ async function onPlanFile(f) {
     const r = await processPdf(f, den);
     ensureOrigin();
     const c = toXY(map.getCenter()); r.plan.x = c[0]; r.plan.y = c[1];
-    if (state.plan) Object.assign(r.plan, { x: state.plan.x, y: state.plan.y, rot: state.plan.rot, opacity: state.plan.opacity, blend: state.plan.blend });
+    if (state.plan) Object.assign(r.plan, { x: state.plan.x, y: state.plan.y, rot: state.plan.rot, opacity: state.plan.opacity, blend: state.plan.blend, credit: planCredit(state.plan) });
     await idbSet('plan:' + r.plan.id, r.src);
     planSrc = r.src;
     act(() => { state.plan = r.plan; });
@@ -1835,11 +1866,12 @@ function slimShape(s) {
   if (o.children) o.children = s.children.map(slimShape);
   return o;
 }
-async function makeShareLink(all) {
+async function makeShareLink(all, planRef) {
   const opts = all ? state.options : [state.options[state.current]];
   const data = { v: 1, t: new Date().toISOString().slice(0, 10), b: state.basemap,
     o: { lat: +state.origin.lat.toFixed(7), lng: +state.origin.lng.toFixed(7) },
     n: opts.map(op => ({ name: op.name, pros: op.pros || [], cons: op.cons || [], shapes: op.shapes.filter(s => !s.hidden).map(slimShape) })), c: all ? state.current : 0 };
+  if (planRef) data.p = planRef;
   const base = /^https?:$/.test(location.protocol) ? location.origin + location.pathname : PUBLIC_URL;
   const token = await packText(JSON.stringify(data));
   return { url: base + '#share=' + token, data, token, base };
@@ -1855,20 +1887,65 @@ async function shortenToken(token) {
     return /^[a-z0-9]{4,16}$/.test(id || '') ? id : null;
   } catch (e) { return null; }
 }
+// The plan image for a share: downsized to at most 3200 px, as WebP where the browser can make it.
+const PLAN_MAX_PX = 3200, PLAN_MAX_BYTES = 8e6, PLAN_ID = /^[a-f0-9]{24}$/;
+async function sharePlanImage(o) {
+  const img = new Image(); img.src = planSrc; await img.decode();
+  const k = Math.min(1, PLAN_MAX_PX / Math.max(img.naturalWidth, img.naturalHeight));
+  const cv = document.createElement('canvas'); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  let blob = await new Promise(r => cv.toBlob(r, 'image/webp', 0.82));
+  if (!blob || blob.type !== 'image/webp') blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+  // Same ground size at the new pixel count: metres per pixel = den·PT_M/rs, so rs scales with the image.
+  return { blob, w: cv.width, h: cv.height, rs: o.rs * cv.width / o.w };
+}
+// Uploads the plan image and returns what a link needs to show it, or a reason it couldn't.
+async function uploadPlan(o) {
+  try {
+    const im = await sharePlanImage(o);
+    if (!im.blob) return { err: 'the browser couldn’t prepare the image' };
+    if (im.blob.size > PLAN_MAX_BYTES) return { err: 'the image is too large to share' };
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 45000);
+    const r = await fetch(SHORT_API + '/p', { method: 'POST', body: im.blob, headers: { 'Content-Type': im.blob.type }, signal: ctl.signal });
+    clearTimeout(timer);
+    if (!r.ok) return { err: 'the short-link service refused it' };
+    const { id } = await r.json();
+    if (!PLAN_ID.test(id || '')) return { err: 'the short-link service gave an unexpected reply' };
+    const n3 = v => Math.round(v * 1000) / 1000;
+    return { ref: { i: id, nm: String(o.name || '').slice(0, 120), cr: planCredit(o), w: im.w, h: im.h, rs: +im.rs.toPrecision(8), den: n3(o.den),
+      x: n3(o.x), y: n3(o.y), rot: n3(o.rot), op: o.opacity, bl: o.blend ? 1 : 0 } };
+  } catch (e) { console.warn(e); return { err: 'the short-link service couldn’t be reached' }; }
+}
 async function onShare(all) {
   if (!state.origin || !shapes().length) { toast('Add some shapes before sharing.'); return; }
   const btns = [$('#shareOpt'), $('#shareAll')]; btns.forEach(b => b.disabled = true);
-  $('#shareInfo').hidden = false; $('#shareInfo').textContent = 'Making a short link…';
-  const { url: longUrl, data, token, base } = await makeShareLink(all);
+  $('#shareInfo').hidden = false;
+  let plan = null;
+  if ($('#sharePlan').checked && state.plan && planSrc) {
+    $('#shareInfo').textContent = 'Uploading the architect’s plan…';
+    plan = await uploadPlan(state.plan);
+  }
+  $('#shareInfo').textContent = 'Making a short link…';
+  const { url: longUrl, data, token, base } = await makeShareLink(all, plan && plan.ref);
   const id = await shortenToken(token);
   btns.forEach(b => b.disabled = false);
   const url = id ? base + '#s=' + id : longUrl;
   $('#shareBox').hidden = false; $('#shareUrl').value = url; $('#shareOpen').href = url;
   const names = data.n.map(o => o.name).join(', '), what = `Link to ${data.n.length === 1 ? 'option' : 'options'}: ${names}.`;
-  $('#shareInfo').textContent = id
+  const planNote = !plan ? '' : plan.ref ? ' It includes the architect’s plan, with its credit line.' : ` The architect’s plan isn’t included: ${plan.err}.`;
+  $('#shareInfo').textContent = (id
     ? `${what} The layout is saved online under this short link. It shows the layout as it is now, so after edits, share a new link.`
-    : `${what} The short-link service couldn’t be reached, so this is a long link that holds the layout itself (${url.length.toLocaleString('en-GB')} characters). Some chat apps fold long links behind “read more”.`;
+    : `${what} The short-link service couldn’t be reached, so this is a long link that holds the layout itself (${url.length.toLocaleString('en-GB')} characters). Some chat apps fold long links behind “read more”.`) + planNote;
   copyText(url, 'Link copied. Paste it into an email or message.');
+}
+// A shared plan, checked field by field: only the image id, numbers and two short strings are trusted.
+function sharedPlan(p) {
+  if (!p || !PLAN_ID.test(p.i || '')) return null;
+  const nums = ['w', 'h', 'rs', 'den', 'x', 'y', 'rot'].map(k => +p[k]);
+  if (!nums.every(isFinite) || nums[0] <= 0 || nums[1] <= 0 || nums[2] <= 0 || nums[3] <= 0) return null;
+  const [w, h, rs, den, x, y, rot] = nums;
+  return { id: 'shared-' + p.i, src: `${SHORT_API}/p/${p.i}`, name: String(p.nm || 'Architect’s plan').slice(0, 120), credit: String(p.cr || '').slice(0, 200) || DEFAULT_CREDIT,
+    w, h, rs, den, x, y, rot, opacity: Math.min(1, Math.max(0.1, +p.op || 0.85)), blend: !!p.bl, visible: true, locked: true, red: null, polys: [] };
 }
 function copyText(text, okMsg) {
   const inp = $('#shareUrl');
@@ -1877,7 +1954,9 @@ function copyText(text, okMsg) {
 }
 function enterViewer(d) {
   viewer = true; document.body.classList.add('viewer');
-  state = { origin: d.o, current: Math.min(d.c || 0, d.n.length - 1), basemap: d.b || 'esri', plan: null,
+  const plan = sharedPlan(d.p);
+  if (plan) { planSrc = plan.src; delete plan.src; }
+  state = { origin: d.o, current: Math.min(d.c || 0, d.n.length - 1), basemap: d.b || 'esri', plan,
     options: d.n.map(o => ({ id: uid(), name: String(o.name || 'Shared option'), pros: strList(o.pros), cons: strList(o.cons), shapes: (o.shapes || []).map(s => { sanitize(s); s.locked = false; return s; }) })) };
   const when = d.t ? new Date(d.t + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   $('#viewerText').textContent = `You're viewing ${d.n.length === 1 ? 'a layout' : d.n.length + ' layouts'} shared${when ? ' on ' + when : ''}. It's read-only. To change it, choose Edit a copy: it's added to your own options in this browser.`;
@@ -1898,13 +1977,29 @@ async function adoptShared() {
   target.options = target.options.filter(o => o.shapes.length || target.options.length > 1).concat(added);
   if (!target.options.length) target.options = added;
   target.current = target.options.indexOf(added[0]);
+  // Bring the shared plan across too, unless this browser already has a plan of its own.
+  let planNote = '';
+  if (shared.plan && planSrc) {
+    if (target.plan) planNote = ' Your own architect’s plan was kept; the shared one wasn’t added.';
+    else {
+      try {
+        const blob = await (await fetch(planSrc)).blob();
+        const src = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
+        const p = Object.assign(clone(shared.plan), { id: uid() });
+        moveToOrigin(p, shared.origin, target.origin);
+        await idbSet('plan:' + p.id, src);
+        target.plan = p;
+      } catch (e) { console.warn(e); planNote = ' The architect’s plan couldn’t be copied.'; }
+    }
+  }
+  planSrc = null; planImg.removeAttribute('data-id');
   viewer = false; document.body.classList.remove('viewer'); $('#viewerBanner').hidden = true;
   history.replaceState(null, '', location.pathname + location.search);
   state = target; undoStack = []; redoStack = []; sel.clear();
   state.options.forEach(o => o.shapes.forEach(sanitize));
   if (state.plan) { const src = await idbGet('plan:' + state.plan.id); if (src) planSrc = src; }
   setBasemap(state.basemap); setMode('select'); refresh(); zoomTo(shapes());
-  toast(`Added ${added.length === 1 ? `“${added[0].name}”` : added.length + ' options'} to your own options. Your changes now save in this browser.`);
+  toast(`Added ${added.length === 1 ? `“${added[0].name}”` : added.length + ' options'} to your own options. Your changes now save in this browser.${planNote}`);
 }
 $('#shareOpt').addEventListener('click', () => onShare(false));
 $('#shareAll').addEventListener('click', () => onShare(true));
@@ -1999,6 +2094,9 @@ $('#planFile').addEventListener('change', e => { const f = e.target.files[0]; e.
 $('#planOpacity').addEventListener('input', e => { if (!state.plan) return; state.plan.opacity = +e.target.value; renderPlan(); });
 $('#planOpacity').addEventListener('change', saveLocal);
 $('#planVis').addEventListener('change', e => act(() => { state.plan.visible = e.target.checked; }));
+$('#planCredit').addEventListener('change', e => act(() => { state.plan.credit = e.target.value.trim().slice(0, 200) || DEFAULT_CREDIT; }));
+$('#vPlanOpacity').addEventListener('input', e => { if (!state.plan) return; state.plan.opacity = +e.target.value; renderPlan(); });
+$('#vPlanVis').addEventListener('change', e => { if (!state.plan) return; state.plan.visible = e.target.checked; renderPlan(); });
 $('#planBlend').addEventListener('change', e => act(() => { state.plan.blend = e.target.checked; }));
 $('#planLock').addEventListener('change', e => { act(() => { state.plan.locked = e.target.checked; }); if (e.target.checked) { planEdit = false; if (mode === 'align') setMode('select'); refresh(); } });
 $('#planMove').addEventListener('click', () => { planEdit = !planEdit; if (planEdit) { state.plan.visible = true; if (mode !== 'select') setMode('select'); toast('Drag the plan to move it. Drag the orange handle to rotate it.'); } refresh(); });
